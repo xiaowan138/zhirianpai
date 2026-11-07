@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Build outputs
+build/
+dist/
+*.spec
+*.log
+
+# Local app/test data
+data.json
+*.broken
+*.before-import
+logs/
+preview/
+.password-test/
+
+# Personal/local notes
+.workbuddy/
+.qoder/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
