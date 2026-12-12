@@ -1,0 +1,98 @@
+<ci:SettingsPageBase
+    x:Class="DutyIsland.Plugin.Views.SettingsPages.DutySettingsPage"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ci="http://classisland.tech/schemas/xaml/core">
+    <ScrollViewer>
+        <StackPanel Margin="24" Spacing="14" MaxWidth="820" HorizontalAlignment="Left">
+            <TextBlock Text="值日提醒 V2" FontSize="24" FontWeight="Bold" />
+            <TextBlock Text="在「值日安排 V2 → 设置 → ClassIsland 插件」开启定时提醒，再在这里设置教室和清洁区的提醒时间。"
+                       Opacity="0.7"
+                       TextWrapping="Wrap" />
+
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="16">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="提醒时间" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" RowSpacing="12">
+                        <ToggleSwitch Grid.Row="0" Grid.Column="0"
+                                      IsChecked="{Binding ClassroomReminderEnabled, Mode=TwoWay}"
+                                      OnContent="教室值日提醒"
+                                      OffContent="教室值日提醒"
+                                      VerticalAlignment="Top" />
+                        <TextBox Grid.Row="0" Grid.Column="1"
+                                 Text="{Binding ClassroomReminderTimes, Mode=TwoWay}"
+                                 Watermark="每行一个，如 07:40"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 MinHeight="78" />
+                        <ToggleSwitch Grid.Row="1" Grid.Column="0"
+                                      IsChecked="{Binding CleaningReminderEnabled, Mode=TwoWay}"
+                                      OnContent="清洁区值日提醒"
+                                      OffContent="清洁区值日提醒"
+                                      VerticalAlignment="Top" />
+                        <TextBox Grid.Row="1" Grid.Column="1"
+                                 Text="{Binding CleaningReminderTimes, Mode=TwoWay}"
+                                 Watermark="每行一个，如 16:20"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 MinHeight="78" />
+                    </Grid>
+                    <ToggleSwitch IsChecked="{Binding SkipWeekends, Mode=TwoWay}"
+                                  OnContent="周末不提醒"
+                                  OffContent="周末不提醒" />
+                    <TextBlock Text="每行一个时间，也可以逗号分隔，例如：07:40、12:30、16:20。时间格式 HH:mm；到点后 5 分钟内会提醒，同一天同一个时间只提醒一次。"
+                               Opacity="0.65"
+                               TextWrapping="Wrap"
+                               FontSize="12" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="16">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="数据来源" FontWeight="SemiBold" />
+                    <TextBlock x:Name="DataPathText" TextWrapping="Wrap" FontSize="12" Opacity="0.7" />
+                    <TextBlock Text="插件只读取该文件，不会修改「值日安排」的数据。主程序关闭时，提醒仍会使用最后一次成功读取的值日数据。"
+                               TextWrapping="Wrap"
+                               FontSize="12"
+                               Opacity="0.65" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="16">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="测试" FontWeight="SemiBold" />
+                    <Button x:Name="TestButton"
+                            Content="立即发送测试提醒"
+                            Click="OnTestClick"
+                            HorizontalAlignment="Left" />
+                    <TextBlock x:Name="TestStatus"
+                               Text=""
+                               Opacity="0.65"
+                               FontSize="12"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="测试提醒会使用当前值日数据，内容一行显示；「值日安排」里的「设置 → 发送 ClassIsland 测试提醒」也会触发同样的测试。"
+                               Opacity="0.65"
+                               FontSize="12"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="设置会自动保存。到点后 ClassIsland 会弹出提醒；如果没反应，请检查 ClassIsland 的提醒渠道是否已启用。"
+                       Opacity="0.65"
+                       FontSize="12"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</ci:SettingsPageBase>

@@ -28,3 +28,14 @@ preview/
 .vscode/
 .DS_Store
 Thumbs.db
+
+v2/build2/
+v2/dist2/
+v2/preview2/
+v2/成片/
+v2/classisland-plugin/bin/
+v2/classisland-plugin/obj/
+v2/classisland-plugin/cipx/
+*.before-import.json
+*.dutyconf
+.env

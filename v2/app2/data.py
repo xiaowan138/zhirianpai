@@ -1,0 +1,996 @@
+# -*- coding: utf-8 -*-
+"""V2 数据模型与本地存储
+
+与 v1 完全独立：独立目录 %APPDATA%\\ClassDuty2、独立 schema。
+数据形状（schema 1）::
+
+    {
+      "version": 1,
+      "groups":    [{"id": "g1", "name": "第1组", "members": "张三、李四"}],
+      "q_groups":  [],            # separate 模式下清洁区名单
+      "areas":     [{"id": "a1", "name": "东侧走廊"}],
+      "current":   {"classroom": "g1", "cleaning": "g1"},
+      "last_switch": "2026-12-11T10:00:00",
+      "settings": {...},
+      "security": {"enabled": false, ...},
+      "history": [...]
+    }
+"""
+from __future__ import annotations
+
+import copy
+import datetime as _dt
+import hashlib
+import hmac
+import json
+import logging
+import os
+import secrets
+import tempfile
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+from PySide6.QtCore import QObject, Signal
+
+from . import APP_DIR_NAME, DATA_VERSION
+
+ADVANCE_COOLDOWN = 0.7
+HISTORY_LIMIT = 200
+PASSWORD_ITERATIONS = 200_000
+GROUP_MODES = ("shared", "separate")
+SINGLE = "single"
+DUAL = "dual"
+DUAL_MODES = ("side", "stack", "current_next")
+
+
+# ---------------------------------------------------------------- 路径
+
+def app_dir() -> str:
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    d = os.path.join(base, APP_DIR_NAME)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def data_path() -> str:
+    return os.path.join(app_dir(), "data.json")
+
+
+def background_path() -> str:
+    return os.path.join(app_dir(), "background.png")
+
+
+def export_path_default() -> str:
+    return os.path.join(os.path.expanduser("~"), "Desktop", "值日安排配置.dutycfg")
+
+
+# ---------------------------------------------------------------- 工具
+
+def new_id(prefix: str) -> str:
+    return prefix + uuid.uuid4().hex[:8]
+
+
+def now_iso() -> str:
+    return _dt.datetime.now().isoformat(timespec="seconds")
+
+
+def parse_dt(s: str) -> Optional[_dt.datetime]:
+    try:
+        return _dt.datetime.fromisoformat(s)
+    except Exception:
+        return None
+
+
+def elapsed_text(iso: str) -> str:
+    """「距上次换组」的中文时长"""
+    then = parse_dt(iso or "")
+    if then is None:
+        return "尚未换组"
+    now = _dt.datetime.now(then.tzinfo) if then.tzinfo else _dt.datetime.now()
+    sec = max(0, int((now - then).total_seconds()))
+    if sec < 60:
+        return "刚刚"
+    mins = sec // 60
+    if mins < 60:
+        return f"{mins} 分钟"
+    hours = mins // 60
+    if hours < 24:
+        rest = mins % 60
+        return f"{hours} 小时 {rest} 分钟" if rest else f"{hours} 小时"
+    days = hours // 24
+    rest = hours % 24
+    return f"{days} 天 {rest} 小时" if rest else f"{days} 天"
+
+
+def split_members(text: str) -> List[str]:
+    """支持 顿号/逗号/分号/空格/换行/斜杠/竖线 分隔"""
+    if not text:
+        return []
+    buf = text.replace("、", ",").replace("，", ",").replace("；", ",").replace(";", ",")
+    buf = buf.replace("/", ",").replace("|", ",").replace("｜", ",")
+    buf = buf.replace("\r", "\n").replace("\n", ",").replace("\t", ",")
+    return [x for chunk in buf.split(",") for x in chunk.split()]
+
+
+def members_text(names: List[str]) -> str:
+    return "、".join(names)
+
+
+def clean_name(name: str) -> str:
+    """去掉前导「第」「第x组」之类多余修饰，只保留显示名"""
+    n = (name or "").strip()
+    return n
+
+
+# ---------------------------------------------------------------- 默认值
+
+def default_settings() -> Dict[str, Any]:
+    return {
+        # 外观
+        "skin": "glass",
+        "opacity": 0.65,
+        "always_on_top": False,
+        "show_classroom": True,
+        "show_cleaning": True,
+        "cleaning_paired": False,
+        "show_members": True,
+        "show_area_name": False,
+        "show_group_name": True,
+        "show_elapsed": True,
+        "show_weekday": True,
+        "show_date": True,
+        "background_image": "",
+        "background_dim": 0.35,
+        # 布局
+        "layout": SINGLE,             # single / dual
+        "dual_mode": "current_next",  # side / stack / current_next / paired
+        "float_scale": 1.0,
+        "float_pos": None,            # [x, y]
+        "float_size": [360, 0],       # 0 = 自适应高度
+        # 行为
+        "group_mode": "shared",
+        "cleaning_direction": "forward",
+        "autostart": False,
+        "float_switch_locked": False,
+        "click_through": False,
+        "menu_shortcut": "Ctrl+Alt+D",
+        # 密码
+        "lock_scope": "admin",        # admin / admin_switch / all
+        "gesture_enabled": False,
+        # 动画
+        "anim_enabled": True,
+        "anim_splash": True,
+        "anim_switch": True,
+        "anim_entrance": True,
+        "anim_reminder": True,
+        "anim_low_power": False,
+        # 提醒
+        "remind_native": False,
+        "remind_classisland": False,
+        "remind_times": "",
+        "remind_silent": "12:00-13:30",
+        "remind_skip_weekend": True,
+        # AI
+        "ai_enabled": False,
+        "ai_provider": "openai",      # openai / ollama
+        "ai_endpoint": "",
+        "ai_model": "",
+        "ai_key": "",
+        "ai_local_model": "",
+        "ai_local_endpoint": "",
+        "ai_online_endpoint": "",
+        "ai_online_model": "",
+        "ai_search": False,
+        # 更新
+        "update_check": True,
+        "update_auto": False,
+        # 引导
+        "onboard_done": False,
+        "tray_hint_done": False,
+    }
+
+
+def default_state() -> Dict[str, Any]:
+    groups = [
+        {"id": "g1", "name": "第1组", "members": "张三、李四、王五"},
+        {"id": "g2", "name": "第2组", "members": "赵六、孙七、周八"},
+        {"id": "g3", "name": "第3组", "members": "吴九、郑十、冯十一"},
+    ]
+    return {
+        "version": DATA_VERSION,
+        "groups": groups,
+        "q_groups": copy.deepcopy(groups),
+        "areas": [{"id": "a1", "name": "东侧走廊"}],
+        "current": {"classroom": "g1", "cleaning": "g1"},
+        "last_switch": "",
+        "settings": default_settings(),
+        "security": {"enabled": False, "gesture": "", "salt": "", "hash": "",
+                     "iterations": PASSWORD_ITERATIONS},
+        "history": [],
+    }
+
+
+# ---------------------------------------------------------------- Store
+
+class Store(QObject):
+    changed = Signal()
+    data_reloaded = Signal()
+    save_failed = Signal(str)
+
+    def __init__(self, path: Optional[str] = None):
+        super().__init__()
+        self.path = path or data_path()
+        self.state: Dict[str, Any] = default_state()
+        self._advance_lock = 0.0
+        self.load()
+
+    # -------------------------------------------------- 读写
+    def load(self) -> None:
+        self.load_error = ""
+        self._last_save_error = ""
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if not isinstance(raw, dict) or not isinstance(raw.get("groups"), list) or not raw["groups"]:
+                raise ValueError("名单数据格式不正确")
+            self.state = self._normalize(raw)
+        except FileNotFoundError:
+            self.state = default_state()
+        except Exception as e:
+            self.load_error = f"无法读取班级数据，已保留原文件。\n{self.path}\n{e}"
+            logging.error("班级数据读取失败，已暂停写入")
+
+    def save(self) -> bool:
+        if self.load_error:
+            return False
+        tmp = self.path + ".tmp"
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.state, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, self.path)
+            self._last_save_error = ""
+            return True
+        except Exception as e:
+            logging.error("保存失败: %s", e)
+            if self._last_save_error != str(e):
+                self._last_save_error = str(e)
+                self.save_failed.emit(f"更改尚未保存到磁盘。\n{e}")
+            return False
+
+    def replace_roster(self, candidate):
+        """Back up the previous roster without passwords or model settings."""
+        previous = self.state
+        if self.has_custom_roster:
+            directory = os.path.dirname(os.path.abspath(self.path))
+            try:
+                with tempfile.NamedTemporaryFile(dir=directory, delete=False, suffix=".json") as tmp:
+                    path = tmp.name
+                try:
+                    ok, message = self.export_to(path)
+                    if not ok:
+                        raise OSError(message)
+                    os.replace(path, self.path + ".before-import.json")
+                finally:
+                    if os.path.exists(path):
+                        os.remove(path)
+            except OSError:
+                return False, "无法备份现有名单，未执行替换。"
+        self.state = candidate
+        if not self.save():
+            self.state = previous
+            return False, "无法保存新名单，已保留原数据。"
+        self.changed.emit()
+        return True, ""
+
+    def _normalize(self, raw: Dict[str, Any]) -> Dict[str, Any]:
+        st = default_state()
+        if not isinstance(raw, dict):
+            return st
+        # 分组
+        for key, fallback in (("groups", "groups"), ("q_groups", "groups")):
+            src = raw.get(key)
+            if isinstance(src, list) and src:
+                st[key] = self._norm_groups(src)
+            elif key == "groups":
+                st[key] = st["groups"]
+            else:
+                st[key] = copy.deepcopy(st["groups"])
+        areas = raw.get("areas")
+        if isinstance(areas, list) and areas:
+            fixed = []
+            for a in areas:
+                if not isinstance(a, dict):
+                    continue
+                fixed.append({"id": a.get("id") or new_id("a"),
+                              "name": clean_name(a.get("name") or "清洁区")})
+            if fixed:
+                st["areas"] = fixed
+        cur = raw.get("current")
+        if isinstance(cur, dict):
+            st["current"] = {"classroom": cur.get("classroom"),
+                             "cleaning": cur.get("cleaning")}
+        st["last_switch"] = raw.get("last_switch") or ""
+        # 设置合并（缺项补默认）
+        sets = raw.get("settings")
+        if isinstance(sets, dict):
+            for k, v in sets.items():
+                default = st["settings"].get(k)
+                if k in ("opacity", "float_scale"):
+                    low, high = (0.3, 1.0) if k == "opacity" else (0.75, 1.5)
+                    if type(v) in (int, float) and low <= v <= high:
+                        st["settings"][k] = float(v)
+                elif k == "geometry":
+                    if isinstance(v, list) and len(v) == 4 and all(type(n) is int and abs(n) < 100000 for n in v):
+                        st["settings"][k] = v
+                elif k in st["settings"] and (default is None or type(v) is type(default)):
+                    st["settings"][k] = v
+        sec = raw.get("security")
+        if isinstance(sec, dict):
+            st["security"].update({k: sec.get(k, st["security"][k])
+                                   for k in st["security"]})
+        hist = raw.get("history")
+        if isinstance(hist, list):
+            st["history"] = [h for h in hist if isinstance(h, dict)][:HISTORY_LIMIT]
+        st["version"] = DATA_VERSION
+        self._fix_current(st)
+        return st
+
+    @staticmethod
+    def _norm_groups(raw: List[Any]) -> List[Dict[str, Any]]:
+        out = []
+        for i, g in enumerate(raw):
+            if not isinstance(g, dict):
+                continue
+            mem = g.get("members", "")
+            if isinstance(mem, list):
+                mem = members_text([str(x).strip() for x in mem if str(x).strip()])
+            out.append({
+                "id": g.get("id") or new_id("g"),
+                "name": clean_name(g.get("name") or f"第{i + 1}组"),
+                "members": str(mem),
+            })
+        return out or default_state()["groups"]
+
+    def _fix_current(self, st: Dict[str, Any]) -> None:
+        if not st["settings"].get("show_classroom", True) and not st["settings"].get("show_cleaning", True):
+            st["settings"]["show_classroom"] = True
+        cg = [g["id"] for g in st["groups"]]
+        cleaning = "q_groups" if st["settings"].get("group_mode") == "separate" else "groups"
+        qg = [g["id"] for g in st[cleaning]]
+        cur = st["current"]
+        if cur.get("classroom") not in cg:
+            cur["classroom"] = cg[0] if cg else None
+        if cur.get("cleaning") not in qg:
+            cur["cleaning"] = qg[0] if qg else None
+
+    def touch(self) -> None:
+        self.save()
+        self.changed.emit()
+
+    # -------------------------------------------------- 只读属性
+    @property
+    def settings(self) -> Dict[str, Any]:
+        return self.state["settings"]
+
+    @property
+    def security(self) -> Dict[str, Any]:
+        return self.state["security"]
+
+    @property
+    def history(self) -> List[Dict[str, Any]]:
+        return self.state["history"]
+
+    def groups_for(self, kind: str) -> List[Dict[str, Any]]:
+        if kind == "cleaning" and self.settings.get("group_mode") == "separate":
+            return self.state["q_groups"]
+        return self.state["groups"]
+
+    def group_by_id(self, gid: Optional[str],
+                    target: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """v1 兼容：第二个参数是 classroom/cleaning 目标池"""
+        if not gid:
+            return None
+        if target in ("cleaning", "classroom", "shared"):
+            pools = [self.groups_for(target)]
+        else:
+            pools = [self.state["groups"], self.state["q_groups"]]
+        for lst in pools:
+            for g in lst:
+                if g["id"] == gid:
+                    return g
+        return None
+
+    def group_index(self, gid: Optional[str]) -> int:
+        for i, g in enumerate(self.state["groups"]):
+            if g["id"] == gid:
+                return i
+        return -1
+
+    def cleaning_group_index(self, gid: Optional[str]) -> int:
+        for i, g in enumerate(self.groups_for("cleaning")):
+            if g["id"] == gid:
+                return i
+        return -1
+
+    @property
+    def show_classroom(self) -> bool:
+        return bool(self.settings.get("show_classroom", True)) or not self.show_cleaning
+
+    @property
+    def show_cleaning(self) -> bool:
+        return bool(self.settings.get("show_cleaning", True))
+
+    @property
+    def visible_kinds(self):
+        return tuple(kind for kind, shown in (("classroom", self.show_classroom),
+                                              ("cleaning", self.show_cleaning)) if shown)
+
+    @property
+    def display_scope(self):
+        return "both" if self.show_classroom and self.show_cleaning else self.visible_kinds[0]
+
+    def set_display_scope(self, scope):
+        if scope not in ("both", "classroom", "cleaning"):
+            raise ValueError("请选择显示范围")
+        self.settings.update(show_classroom=scope != "cleaning", show_cleaning=scope != "classroom")
+        self.touch()
+
+    def current_classroom(self) -> Optional[Dict[str, Any]]:
+        return self.group_by_id(self.state["current"].get("classroom"), "classroom")
+
+    def current_cleaning(self) -> Optional[Dict[str, Any]]:
+        return self.group_by_id(self.state["current"].get("cleaning"), "cleaning")
+
+    def next_group(self, kind: str = "classroom") -> Optional[Dict[str, Any]]:
+        return self._group_at(kind, self.group_count(kind))
+
+    def group_count(self, kind):
+        paired = self.paired if kind == "classroom" else self.settings.get("cleaning_paired", False)
+        return 2 if paired and len(self.groups_for(kind)) > 1 else 1
+
+    @property
+    def paired(self):
+        return (self.settings.get("layout") == "dual" and self.settings.get("dual_mode") == "paired"
+                and len(self.groups) > 1)
+
+    def classroom_at(self, step=0):
+        return self.duty_at("classroom", step)
+
+    def duty_at(self, kind, step=0):
+        if kind not in self.visible_kinds or not self.groups_for(kind):
+            return []
+        count = self.group_count(kind)
+        return [self._group_at(kind, step * count + i) for i in range(count)]
+
+    def _direction(self, kind):
+        return -1 if (kind == "cleaning" and self.group_mode == "shared"
+                      and self.cleaning_direction == "reverse") else 1
+
+    def _group_at(self, kind, offset):
+        lst = self.groups_for(kind)
+        if not lst:
+            return None
+        return lst[(self._index(kind) + self._direction(kind) * offset) % len(lst)]
+
+    def next_steps(self, count):
+        return [tuple((self.duty_at(kind, i) or [{}])[0] for kind in ("classroom", "cleaning"))
+                for i in range(count)]
+
+    def _index(self, kind: str) -> int:
+        gid = self.state["current"].get(kind)
+        lst = self.groups_for(kind)
+        for i, g in enumerate(lst):
+            if g["id"] == gid:
+                return i
+        return 0
+
+    def dual_groups(self) -> List[Dict[str, Any]]:
+        """双组模式下要显示的两组（不足两个时返回一个）"""
+        out = [g for g in (self.current_classroom(), self._group_at("classroom", 1)) if g]
+        seen, uniq = set(), []
+        for g in out:
+            if g["id"] in seen:
+                continue
+            seen.add(g["id"])
+            uniq.append(g)
+        return uniq
+
+    def elapsed(self) -> str:
+        return elapsed_text(self.state.get("last_switch", ""))
+
+    # -------------------------------------------------- 轮换
+    def advance(self, kind: str = "both") -> bool:
+        """kind: both / classroom / cleaning"""
+        import time
+        now = time.monotonic()
+        if now - self._advance_lock < ADVANCE_COOLDOWN:
+            return False
+        before = copy.deepcopy(self.state["current"])
+        for pool in self.visible_kinds:
+            if kind in ("both", pool):
+                group = self.next_group(pool)
+                if group:
+                    self.state["current"][pool] = group["id"]
+        if before == self.state["current"]:
+            return False
+        self._advance_lock = now
+        self.state["last_switch"] = now_iso()
+        self._record(before, kind)
+        self.touch()
+        return True
+
+    def set_current(self, kind: str, gid: str) -> None:
+        if kind not in self.visible_kinds:
+            return
+        before = copy.deepcopy(self.state["current"])
+        if self.state["current"].get(kind) == gid or not self.group_by_id(gid, kind):
+            return
+        self.state["current"][kind] = gid
+        self.state["last_switch"] = now_iso()
+        self._record(before, "manual_" + kind)
+        self.touch()
+
+    def _record(self, before: Dict[str, Any], kind: str) -> None:
+        item = {"at": now_iso(), "kind": kind}
+        for pool in self.visible_kinds:
+            previous = self.group_by_id(before.get(pool), pool) or {}
+            current = self.group_by_id(self.state["current"].get(pool), pool) or {}
+            def label(group):
+                name = group.get("name", "—")
+                if self.group_count(pool) == 2 and group:
+                    groups = self.groups_for(pool)
+                    index = groups.index(group)
+                    name += "、" + groups[(index + self._direction(pool)) % len(groups)]["name"]
+                return name
+            item[pool] = {"from": {"name": label(previous)}, "to": {"name": label(current)}}
+        self.state["history"].insert(0, item)
+        del self.state["history"][HISTORY_LIMIT:]
+
+    # -------------------------------------------------- 小组增删改
+    @staticmethod
+    def _group_key(target):
+        return "q_groups" if target in ("cleaning", "cleaning_separate") else "groups"
+
+    def _list_for(self, target: str) -> List[Dict[str, Any]]:
+        return self.state[self._group_key(target)]
+
+    def add_group(self, target: str = "shared", name: str = "", members: str = "") -> Dict[str, Any]:
+        lst = self._list_for(target)
+        g = {"id": new_id("g"), "name": name.strip() or f"第{len(lst) + 1}组",
+             "members": members}
+        lst.append(g)
+        self._sync_separate()
+        self.touch()
+        return g
+
+    def update_group(self, gid: str, name: str, members: str) -> None:
+        for lst in (self.state["groups"], self.state["q_groups"]):
+            for g in lst:
+                if g["id"] == gid:
+                    g["name"] = name.strip() or g["name"]
+                    g["members"] = members
+                    self.touch()
+                    return
+
+    def remove_group(self, gid: str, target: str = "shared") -> None:
+        lst = self._list_for(target)
+        if len(lst) <= 1:
+            return
+        self.state[self._group_key(target)] = [g for g in lst if g["id"] != gid]
+        self._fix_current(self.state)
+        self.touch()
+
+    def move_group(self, gid: str, target: str, delta: int) -> None:
+        lst = self._list_for(target)
+        key = self._group_key(target)
+        idx = next((i for i, g in enumerate(lst) if g["id"] == gid), -1)
+        if idx < 0:
+            return
+        new = max(0, min(len(lst) - 1, idx + delta))
+        if new == idx:
+            return
+        lst.insert(new, lst.pop(idx))
+        self.state[key] = lst
+        self.touch()
+
+    def reorder(self, target: str, ids: List[str]) -> None:
+        key = self._group_key(target)
+        lst = self._list_for(target)
+        by_id = {g["id"]: g for g in lst}
+        ordered = [by_id[i] for i in ids if i in by_id]
+        ordered += [g for g in lst if g["id"] not in set(ids)]
+        self.state[key] = ordered
+        self.touch()
+
+    def _sync_separate(self) -> None:
+        if self.settings.get("group_mode") != "separate":
+            return
+        self._fix_current(self.state)
+
+    def set_group_mode(self, mode: str) -> None:
+        if mode not in GROUP_MODES:
+            return
+        self.settings["group_mode"] = mode
+        if mode == "separate" and not self.state["q_groups"]:
+            self.state["q_groups"] = copy.deepcopy(self.state["groups"])
+        self._fix_current(self.state)
+        self.touch()
+
+    @property
+    def has_custom_roster(self) -> bool:
+        demo = default_state()
+        return any(self.state[key] and self.state[key] != demo[key]
+                   for key in ("groups", "q_groups", "areas"))
+
+    def apply_quick_setup(self, group_count: int, names: List[str],
+                          with_cleaning: bool = True,
+                          separate_cleaning: bool = False,
+                          dual: bool = False, *, replace_existing: bool = False,
+                          with_classroom: bool = True, cleaning_paired: bool = False,
+                          classroom_paired: bool = False) -> None:
+        """新手向导 / 快速配置：按最少的信息把数据立起来
+
+        group_count 个小组，names 会平均分配进去（不填就留空）；
+        其余选项只影响设置，覆盖自定义名单前需确认。
+        """
+        if self.has_custom_roster and not replace_existing:
+            raise ValueError("请先确认替换已有的值日小组和名单")
+        count = max(2, min(20, int(group_count or 4)))
+        pool = [n for n in (names or []) if str(n).strip()]
+
+        groups: List[Dict[str, Any]] = []
+        for i in range(count):
+            groups.append({"id": new_id("g"), "name": f"第{i + 1}组", "members": ""})
+
+        # 平均分：余数给前面的组，跟老师手动分的习惯一致
+        if pool:
+            base, extra = divmod(len(pool), count)
+            pos = 0
+            for i, g in enumerate(groups):
+                take = base + (1 if i < extra else 0)
+                chunk = pool[pos:pos + take]
+                pos += take
+                g["members"] = members_text(chunk)
+
+        candidate = copy.deepcopy(self.state)
+        candidate["groups"] = groups
+        candidate["q_groups"] = ([dict(g, id=new_id("g")) for g in groups]
+                                 if separate_cleaning else [dict(g) for g in groups])
+        candidate["settings"].update(group_mode="separate" if separate_cleaning else "shared",
+                                     show_classroom=bool(with_classroom), show_cleaning=bool(with_cleaning),
+                                     cleaning_paired=bool(cleaning_paired),
+                                     layout="dual" if dual or classroom_paired else "single",
+                                     dual_mode="paired" if classroom_paired else "current_next",
+                                     onboard_done=True)
+        candidate["current"] = {"classroom": groups[0]["id"],
+                                "cleaning": candidate["q_groups"][0]["id"]}
+        candidate["last_switch"] = ""
+        self._fix_current(candidate)
+        ok, message = self.replace_roster(candidate)
+        if not ok:
+            raise OSError(message)
+
+    def bulk_import_members(self, text: str, per_group: int = 0, target: str = "shared",
+                            replace: bool = False) -> int:
+        """把一整列姓名按人数自动分组；per_group<=0 时视为「一行一组」"""
+        lines = [ln.strip() for ln in (text or "").replace("；", "\n").split("\n")]
+        lines = [ln for ln in lines if ln]
+        if not lines:
+            return 0
+        created = []
+        if per_group <= 0:
+            for i, ln in enumerate(lines):
+                names = split_members(ln)
+                created.append({"id": new_id("g"), "name": f"第{i + 1}组",
+                                "members": members_text(names)})
+        else:
+            pool: List[str] = []
+            for ln in lines:
+                pool.extend(split_members(ln))
+            for i in range(0, len(pool), per_group):
+                chunk = pool[i:i + per_group]
+                created.append({"id": new_id("g"),
+                                "name": f"第{len(created) + 1}组",
+                                "members": members_text(chunk)})
+        created = [g for g in created if g["members"]]
+        if not created:
+            return 0
+        key = self._group_key(target)
+        candidate = copy.deepcopy(self.state)
+        existing = [] if replace else candidate[key]
+        for i, group in enumerate(created, len(existing) + 1):
+            group["name"] = f"第{i}组"
+        candidate[key] = existing + created
+        self._fix_current(candidate)
+        ok, message = self.replace_roster(candidate)
+        if not ok:
+            raise OSError(message)
+        return len(created)
+
+    def set_setting(self, key: str, value: Any, notify: bool = True) -> None:
+        """v1 兼容：notify=False 时只保存不触发界面刷新"""
+        self.settings[key] = value
+        if notify:
+            self.touch()
+        else:
+            self.save()
+
+    # -------------------------------------------------- 密码 / 手势
+    # 注意：v1 里这两个是「属性」，v2 里保持属性语义以兼容 v1 界面代码
+    @property
+    def security_enabled(self) -> bool:
+        return bool(self.security.get("enabled")) and self.password_set
+
+    @property
+    def password_set(self) -> bool:
+        return bool(self.security.get("hash"))
+
+    @staticmethod
+    def _hash(secret: str, salt: str, iterations: int) -> str:
+        return hashlib.pbkdf2_hmac("sha256", secret.encode("utf-8"),
+                                   bytes.fromhex(salt), iterations).hex()
+
+    def set_secret(self, secret: str, gesture: bool = False) -> None:
+        salt = secrets.token_hex(16)
+        self.security.update({
+            "enabled": True,
+            "gesture": "1" if gesture else "",
+            "salt": salt,
+            "hash": self._hash(secret, salt, PASSWORD_ITERATIONS),
+            "iterations": PASSWORD_ITERATIONS,
+        })
+        self.touch()
+
+    def verify(self, secret: str) -> bool:
+        salt = self.security.get("salt") or ""
+        if not salt or not self.security.get("hash"):
+            return True
+        try:
+            it = int(self.security.get("iterations") or PASSWORD_ITERATIONS)
+        except Exception:
+            it = PASSWORD_ITERATIONS
+        return hmac.compare_digest(self._hash(secret, salt, it), self.security["hash"])
+
+    def clear_secret(self) -> None:
+        self.security.update({"enabled": False, "gesture": "", "salt": "",
+                              "hash": "", "iterations": PASSWORD_ITERATIONS})
+        self.touch()
+
+    # -------------------------------------------------- 导入导出
+    EXPORT_KEYS = ("version", "groups", "q_groups", "areas", "current",
+                   "last_switch", "settings", "history")
+
+    def export_to(self, path: str) -> Tuple[bool, str]:
+        payload = {k: copy.deepcopy(self.state[k]) for k in self.EXPORT_KEYS if k in self.state}
+        payload["kind"] = "duty-config"
+        payload["app"] = "值日安排"
+        payload["settings"] = {k: v for k, v in payload["settings"].items()
+                               if not k.startswith("ai_")}
+        payload.pop("history", None)      # 记录不导出
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+            return True, path
+        except Exception as e:
+            return False, str(e)
+
+    def import_from(self, path: str, merge_settings: bool = True) -> Tuple[bool, str]:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception as e:
+            return False, f"无法读取：{e}"
+        if (not isinstance(raw, dict) or not isinstance(raw.get("groups"), list)
+                or not raw["groups"] or not all(isinstance(g, dict) for g in raw["groups"])):
+            return False, "文件格式不正确"
+
+        raw_settings = raw.get("settings")
+        if raw_settings is not None and not isinstance(raw_settings, dict):
+            return False, "设置格式不正确"
+        compatible = raw.get("version") == DATA_VERSION and "q_groups" in raw
+        if isinstance(raw_settings, dict):
+            raw_settings = dict(raw_settings)
+            if not compatible:
+                raw_settings = v1_settings_map(raw_settings)
+            raw_settings.pop("ai_key", None)
+            raw_settings.pop("click_through", None)
+        raw = dict(raw, settings=raw_settings if merge_settings else None)
+        if not compatible and "cleaning_groups" in raw:
+            raw["q_groups"] = raw["cleaning_groups"]
+            separate = raw.get("separate_current")
+            if (raw_settings or {}).get("group_mode") == "separate" and isinstance(separate, dict):
+                current = raw.get("current")
+                raw["current"] = dict(current if isinstance(current, dict) else {},
+                                      cleaning=separate.get("cleaning"))
+        try:
+            st = self._normalize(raw)
+        except (TypeError, ValueError, AttributeError):
+            return False, "名单内容格式不正确"
+        st["settings"].update({k: v for k, v in self.settings.items() if k.startswith("ai_")})
+        st["security"] = copy.deepcopy(self.security)
+        ok, message = self.replace_roster(st)
+        if not ok:
+            return False, message
+        return True, f"已导入 {len(st['groups'])} 个教室小组"
+
+    def preview_import(self, path: str) -> Optional[Dict[str, Any]]:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception:
+            return None
+        if not isinstance(raw, dict):
+            return None
+        return raw
+
+    # ================================================================
+    # v1 兼容层：把 v1 界面代码里的调用映射到 v2 存储
+    # ================================================================
+    @property
+    def groups(self) -> List[Dict[str, Any]]:
+        return self.state["groups"]
+
+    @property
+    def cleaning_groups(self) -> List[Dict[str, Any]]:
+        return self.state["q_groups"]
+
+    @property
+    def areas(self) -> List[Dict[str, Any]]:
+        return self.state["areas"]
+
+    @property
+    def cleaning_area(self) -> Dict[str, Any]:
+        if not self.state["areas"]:
+            self.state["areas"].append({"id": new_id("a"), "name": "清洁区"})
+        return self.state["areas"][0]
+
+    @property
+    def group_mode(self) -> str:
+        mode = self.settings.get("group_mode", "shared")
+        return mode if mode in GROUP_MODES else "shared"
+
+    @property
+    def cleaning_direction(self) -> str:
+        d = self.settings.get("cleaning_direction", "forward")
+        return d if d in ("forward", "reverse") else "forward"
+
+    @property
+    def float_switch_locked(self) -> bool:
+        return bool(self.settings.get("float_switch_locked", False))
+
+    @property
+    def last_switch_text(self) -> str:
+        return elapsed_text(str(self.state.get("last_switch") or ""))
+
+
+
+    def groups_for_editor(self, target: str) -> List[Dict[str, Any]]:
+        if target == "cleaning":
+            return self.state["q_groups"] if self.group_mode == "separate" else []
+        return self.state["groups"]
+
+    def group_by_id_target(self, gid: Optional[str],
+                           target: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        if not gid:
+            return None
+        if target == "cleaning":
+            pools = [self.state["q_groups"]]
+        elif target == "classroom":
+            pools = [self.state["groups"]]
+        else:
+            pools = [self.state["groups"], self.state["q_groups"]]
+        for pool in pools:
+            for g in pool:
+                if g["id"] == gid:
+                    return g
+        return None
+
+    def current_pair(self) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        return self.current_classroom(), self.current_cleaning()
+
+    def resolve(self):
+        """v1 名字：返回当日值日方案"""
+        return self.resolve_plan()
+
+    def resolve_plan(self):
+        """v1 的 DayPlan 等价物：给界面直接取用"""
+        import datetime as _d
+
+        class _Plan:
+            pass
+        p = _Plan()
+        today = _d.date.today()
+        p.date = today.isoformat()
+        p.weekday_cn = "周" + "一二三四五六日"[today.weekday()]
+        p.date_cn = f"{today.month}月{today.day}日"
+        p.classroom = self.current_classroom() if self.show_classroom else None
+        area = self.cleaning_area
+        p.areas = [(area, group) for group in self.duty_at("cleaning")]
+        return p
+
+    def set_current_classroom(self, gid: Optional[str]) -> None:
+        self.set_current("classroom", gid or "")
+
+    def set_current_cleaning(self, gid: Optional[str]) -> None:
+        self.set_current("cleaning", gid or "")
+
+    def advance_kind(self, kind: str) -> bool:
+        return self.advance(kind)
+
+    def set_password(self, password: str) -> None:
+        self.set_secret(password)
+
+    def verify_password(self, password: str) -> bool:
+        return self.verify(password)
+
+    def set_security_enabled(self, on: bool, password: str = "") -> bool:
+        if on:
+            if not self.password_set:
+                if not password:
+                    return False
+                self.set_secret(password)
+            else:
+                self.security["enabled"] = True
+                self.touch()
+        else:
+            self.clear_secret()
+        return True
+
+    def update_settings(self, **kw) -> None:
+        self.settings.update(kw)
+        self.touch()
+
+    def edit_group(self, gid: str, name: str, members: str, target: str = "shared") -> None:
+        self.update_group(gid, name, members)
+
+    def delete_group(self, gid: str, target: str = "shared") -> None:
+        self.remove_group(gid, "cleaning_separate" if target == "cleaning" else "shared")
+
+    def shift_group(self, gid: str, target: str, delta: int) -> None:
+        self.move_group(gid, "cleaning_separate" if target == "cleaning" else "shared", delta)
+
+    def set_area_name(self, name: str) -> None:
+        self.cleaning_area["name"] = name.strip() or "清洁区"
+        self.touch()
+
+    def set_show_cleaning(self, on):
+        self.set_display_scope(("both" if self.show_classroom else "cleaning") if on else "classroom")
+
+    def set_float_switch_locked(self, on):
+        self.set_setting("float_switch_locked", bool(on))
+
+    def set_cleaning_direction(self, direction):
+        if direction in ("forward", "reverse"):
+            self.set_setting("cleaning_direction", direction)
+
+
+
+# ---------------------------------------------------------------- v1 名称别名
+# v1 界面代码里用这些名字；v2 内部用 elapsed_text / parse_dt 等。
+elapsed_since = elapsed_text
+parse_datetime = parse_dt
+
+
+def today_iso() -> str:
+    return _dt.date.today().isoformat()
+
+
+def v1_settings_map(s: Dict[str, Any]) -> Dict[str, Any]:
+    """把 v1 设置键映射到 v2（仅映射确实存在的）"""
+    out: Dict[str, Any] = {}
+    if "opacity" in s:
+        out["opacity"] = s["opacity"]
+    if "always_on_top" in s:
+        out["always_on_top"] = s["always_on_top"]
+    if "show_cleaning" in s:
+        out["show_cleaning"] = s["show_cleaning"]
+    if "show_members" in s:
+        out["show_members"] = s["show_members"]
+    if "background_image" in s:
+        out["background_image"] = s["background_image"]
+    if s.get("group_mode") in GROUP_MODES:
+        out["group_mode"] = s["group_mode"]
+    if s.get("cleaning_direction") in ("forward", "reverse"):
+        out["cleaning_direction"] = s["cleaning_direction"]
+    return out

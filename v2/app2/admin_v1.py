@@ -1,0 +1,2070 @@
+# -*- coding: utf-8 -*-
+"""管理主界面：当前值日、小组管理、清洁区、换组顺序、设置"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import re
+import uuid
+from typing import Optional
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSlider,
+    QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QDialog, QPlainTextEdit, QSpinBox,
+)
+
+from . import autostart
+from . import update
+from . import __version__
+from .data import (Store, app_dir, data_path, elapsed_since, parse_datetime,
+                   split_members, today_iso)
+from .password_v1 import ask_password, change_password
+from .theme_v1 import C
+from .transfer_dialog import TransferDialog, prompt
+from .touch import enable_touch_scroll
+
+QSS = f"""
+#adminRoot, QDialog#bulk {{ background: #18212c; }}
+QLabel {{ color: {C['text']}; background: transparent; }}
+QLabel#hint {{ color: {C['sub']}; font-size: 13px; }}
+QLabel#h1 {{ font-size: 20px; font-weight: 700; color: {C['text']}; }}
+QLabel#sec {{ font-size: 14px; font-weight: 600; color: {C['text']}; }}
+QTabWidget::pane {{
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    background: #1a2040;
+    margin-top: 6px;
+}}
+QListWidget#sideNav {{
+    background: rgba(255,255,255,0.035);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    padding: 6px;
+    outline: none;
+}}
+QListWidget#sideNav::item {{
+    color: #c9d4ea;
+    padding: 10px 12px;
+    margin: 2px 0;
+    border-radius: 9px;
+    min-height: 26px;
+}}
+QListWidget#sideNav::item:selected {{
+    background: rgba(79,140,255,0.22);
+    color: #ffffff;
+    font-weight: 600;
+}}
+QListWidget#sideNav::item:hover {{
+    background: rgba(255,255,255,0.06);
+}}
+QTabBar::tab {{
+    background: transparent; color: {C['sub']};
+    padding: 9px 16px; min-height: 24px;
+    border-radius: 9px; margin-right: 4px; font-size: 14px;
+}}
+QTabBar::tab:selected {{ background: rgba(79,140,255,0.20); color: {C['text']}; }}
+QTabBar::tab:hover {{ background: rgba(255,255,255,0.06); }}
+QLineEdit, QComboBox, QPlainTextEdit, QSpinBox {{
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 8px; padding: 7px 10px;
+    color: {C['text']}; min-height: 24px; font-size: 14px;
+}}
+QLineEdit:focus, QComboBox:focus {{ border: 1px solid {C['accent']}; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox QAbstractItemView {{
+    background: #1e2444; border: 1px solid rgba(255,255,255,0.12);
+    selection-background-color: rgba(79,140,255,0.35);
+    color: {C['text']}; outline: none; padding: 4px;
+}}
+QComboBox QAbstractItemView::item {{ min-height: 46px; padding: 6px 10px; }}
+QPushButton {{
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 9px; padding: 8px 16px;
+    color: {C['text']}; font-size: 14px; min-height: 26px;
+}}
+QPushButton:hover {{ background: rgba(255,255,255,0.14); }}
+QPushButton:pressed {{ background: rgba(79,140,255,0.35); }}
+QPushButton#primary {{
+    background: {C['accent']}; border: 1px solid {C['accent']};
+    color: #ffffff; font-weight: 600;
+}}
+QPushButton#primary:hover {{ background: #6b9dff; }}
+QPushButton#danger {{ color: #ffb3bd; padding: 5px 6px; min-height: 26px; }}
+QPushButton#tiny {{ padding: 4px 6px; min-height: 28px; font-size: 15px; }}
+QCheckBox {{ color: {C['text']}; font-size: 14px; spacing: 10px; min-height: 32px; }}
+QCheckBox::indicator {{
+    width: 22px; height: 22px; border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.25);
+    background: rgba(255,255,255,0.06);
+}}
+QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}
+QScrollArea {{ border: none; background: transparent; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.18); border-radius: 4px; min-height: 30px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QTableWidget {{
+    background: transparent; border: none;
+    gridline-color: rgba(255,255,255,0.06); color: {C['text']};
+}}
+QTableWidget::item {{ padding: 4px 8px; }}
+QHeaderView {{ background: #1e2444; }}
+QHeaderView::section {{
+    background: #1e2444; color: {C['sub']};
+    border: none;
+    border-right: 1px solid rgba(255,255,255,0.06);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding: 8px; font-size: 13px;
+}}
+QTableCornerButton::section {{
+    background: #1e2444; border: none;
+    border-right: 1px solid rgba(255,255,255,0.06);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+}}
+QSlider::groove:horizontal {{ height: 6px; background: rgba(255,255,255,0.12); border-radius: 3px; }}
+QSlider::handle:horizontal {{
+    width: 22px; height: 22px; margin: -8px 0;
+    border-radius: 11px; background: {C['accent']};
+}}
+QSlider::sub-page:horizontal {{ background: {C['accent']}; border-radius: 3px; }}
+QFrame#panel {{
+    background: transparent;
+    border: none;
+    border-top: 1px solid #384555;
+}}
+QFrame#row {{
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 5px;
+}}
+"""
+
+
+class SideNav(QWidget):
+    """左侧导航：横向文字按钮 + 页面堆栈（兼容原 QTabWidget 的部分接口）"""
+
+    currentChanged = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+
+        self.list = QListWidget()
+        self.list.setObjectName("sideNav")
+        self.list.setFixedWidth(112)
+        self.list.setFocusPolicy(Qt.NoFocus)
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(self.list)
+
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+        self.list.currentRowChanged.connect(self._changed)
+
+    def _changed(self, row: int):
+        if row < 0:
+            return
+        self.stack.setCurrentIndex(row)
+        self.currentChanged.emit(row)
+
+    def addTab(self, widget: QWidget, title: str) -> int:
+        self.list.addItem(title)
+        self.stack.addWidget(widget)
+        if self.list.count() == 1:
+            self.setCurrentIndex(0)
+        return self.list.count() - 1
+
+    def setCurrentIndex(self, index: int):
+        if 0 <= index < self.list.count():
+            self.list.setCurrentRow(index)
+
+    def currentIndex(self) -> int:
+        return self.list.currentRow()
+
+    def widget(self, index: int) -> QWidget:
+        return self.stack.widget(index)
+
+    def count(self) -> int:
+        return self.list.count()
+
+    def tabText(self, index: int) -> str:
+        item = self.list.item(index)
+        return item.text() if item is not None else ""
+
+
+class BulkGroups(QDialog):
+    def __init__(self, store, target, parent):
+        super().__init__(parent)
+        self.store = store
+        self.target = target
+        self.setObjectName("bulk")
+        self.setWindowTitle("批量分组")
+        self.resize(490, 400)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+        self.names = QPlainTextEdit()
+        self.names.setPlaceholderText("粘贴姓名，用空格、换行或顿号分隔")
+        layout.addWidget(self.names, 1)
+        row = QHBoxLayout()
+        self.count = QSpinBox()
+        self.count.setRange(0, 99)
+        self.count.setSpecialValueText("每行一组")
+        self.count.setSuffix(" 人一组")
+        self.count.setValue(4)
+        self.count.setMinimumWidth(145)
+        row.addWidget(self.count)
+        self.preview = QLabel()
+        row.addWidget(self.preview, 1)
+        layout.addLayout(row)
+        self.replace = QCheckBox("替换现有小组")
+        layout.addWidget(self.replace)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        self.apply = QPushButton("添加小组")
+        self.apply.setObjectName("primary")
+        self.apply.clicked.connect(self._apply)
+        buttons.addWidget(self.apply)
+        layout.addLayout(buttons)
+        self.names.textChanged.connect(self._preview)
+        self.count.valueChanged.connect(self._preview)
+        self.replace.toggled.connect(self._preview)
+        self._preview()
+
+    def _preview(self):
+        lines = self.names.toPlainText().replace("；", "\n").splitlines()
+        counts = [len(split_members(line)) for line in lines]
+        total = sum(counts)
+        n = self.count.value()
+        groups = (total + n - 1) // n if n else sum(bool(c) for c in counts)
+        self.preview.setText(f"{total} 人，{groups} 组")
+        self.apply.setEnabled(bool(total))
+        self.apply.setText("替换小组" if self.replace.isChecked() else "添加小组")
+
+    def _apply(self):
+        replace = self.replace.isChecked()
+        if replace and QMessageBox.question(
+                self, "替换小组", "确认替换当前名单的全部小组？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        try:
+            made = self.store.bulk_import_members(self.names.toPlainText(), self.count.value(),
+                                                  self.target, replace)
+        except OSError as exc:
+            QMessageBox.warning(self, "分组失败", str(exc))
+            return
+        if made:
+            self.accept()
+
+
+class GroupListEditor(QWidget):
+    """一组小组名单的编辑区；共用模式用 shared，分开模式用 classroom/cleaning"""
+
+    HINTS = {
+        "shared": "共用名单：教室和清洁区使用同一批小组；教室正序，清洁区方向可在设置里切换。",
+        "classroom": "教室小组：按列表正序轮换。",
+        "cleaning": "清洁区小组：按列表正序轮换。",
+    }
+
+    def __init__(self, admin, target: str):
+        super().__init__(admin)
+        self.admin = admin
+        self.target = target
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+
+        hint = QLabel(self.HINTS.get(target, ""))
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.host = QWidget()
+        self.rows = QVBoxLayout(self.host)
+        self.rows.setContentsMargins(0, 0, 6, 0)
+        self.rows.setSpacing(8)
+        self.rows.addStretch(1)
+        self.scroll.setWidget(self.host)
+        enable_touch_scroll(self.scroll)
+        lay.addWidget(self.scroll, 1)
+
+        add = QPushButton("＋ 添加小组")
+        add.setObjectName("primary")
+        add.setMinimumHeight(42)
+        add.clicked.connect(lambda: self.admin._add_group(self.target))
+        actions = QHBoxLayout()
+        actions.addWidget(add)
+        batch = QPushButton("批量分组…")
+        batch.clicked.connect(self._bulk)
+        actions.addWidget(batch)
+        quick = QPushButton("快速配置…")
+        quick.clicked.connect(self.admin._open_quick_config)
+        actions.addWidget(quick)
+        lay.addLayout(actions)
+
+    def _bulk(self):
+        dialog = BulkGroups(self.admin.store, self.target, self.admin)
+        if dialog.exec():
+            self.admin.refresh_groups()
+        dialog.deleteLater()
+
+    def refresh(self):
+        while self.rows.count() > 1:
+            it = self.rows.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+
+        groups = self.admin.store.groups_for_editor(self.target)
+        for index, g in enumerate(groups):
+            row = QFrame()
+            row.setObjectName("row")
+            h = QHBoxLayout(row)
+            h.setContentsMargins(10, 8, 10, 8)
+            h.setSpacing(8)
+
+            name = QLineEdit(g.get("name", ""))
+            name.setPlaceholderText("组名")
+            name.setFixedWidth(120)
+            name.textEdited.connect(
+                lambda t, gid=g["id"]: self.admin._edit_group(gid, self.target, name=t))
+
+            mem = QLineEdit(g.get("members", ""))
+            mem.setPlaceholderText("成员：张三、李四、王五")
+            mem.textEdited.connect(
+                lambda t, gid=g["id"]: self.admin._edit_group(gid, self.target, members=t))
+
+            up = QPushButton("↑")
+            up.setObjectName("tiny")
+            up.setFixedWidth(38)
+            up.clicked.connect(
+                lambda _=False, gid=g["id"]: self.admin._move_group(gid, self.target, -1))
+            down = QPushButton("↓")
+            down.setObjectName("tiny")
+            down.setFixedWidth(38)
+            down.clicked.connect(
+                lambda _=False, gid=g["id"]: self.admin._move_group(gid, self.target, 1))
+            dele = QPushButton("删除")
+            dele.setObjectName("danger")
+            dele.setFixedWidth(58)
+            up.setEnabled(index > 0)
+            down.setEnabled(index + 1 < len(groups))
+            dele.setEnabled(len(groups) > 1)
+            up.setToolTip("上移小组")
+            down.setToolTip("下移小组")
+            dele.clicked.connect(
+                lambda _=False, gid=g["id"]: self.admin._del_group(gid, self.target))
+
+            h.addWidget(name)
+            h.addWidget(mem, 1)
+            h.addWidget(up)
+            h.addWidget(down)
+            h.addWidget(dele)
+            self.rows.insertWidget(self.rows.count() - 1, row)
+
+        if not groups:
+            lb = QLabel("还没有小组，点下面的按钮添加")
+            lb.setObjectName("hint")
+            self.rows.insertWidget(0, lb)
+
+
+class AdminWindow(QWidget):
+    data_changed = Signal()
+    reset_float = Signal()
+    lock_changed = Signal(bool)
+    remind_changed = Signal()
+
+    def __init__(self, store: Store):
+        super().__init__()
+        self.store = store
+        self.setObjectName("adminRoot")
+        self.setWindowTitle("值日管理 · 设置")
+        self.setStyleSheet(QSS)
+        self._loading = False
+
+        scr = QGuiApplication.primaryScreen()
+        avail = scr.availableGeometry() if scr else None
+        if avail is not None:
+            w = min(760, max(420, avail.width() - 40))
+            h = min(620, max(340, avail.height() - 70))
+            self.resize(w, h)
+            self.setMinimumSize(min(420, w), min(340, h))
+            self.move(avail.center() - self.rect().center())
+        else:
+            self.resize(760, 620)
+            self.setMinimumSize(420, 340)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 16, 20, 16)
+        root.setSpacing(12)
+
+        head = QHBoxLayout()
+        lb = QLabel("值日安排管理")
+        lb.setObjectName("h1")
+        head.addWidget(lb)
+        head.addStretch(1)
+        self.lb_tip = QLabel(f"值日安排 V{__version__}")
+        self.lb_tip.setObjectName("hint")
+        head.addWidget(self.lb_tip)
+        root.addLayout(head)
+
+        self.tabs = SideNav()
+        self.tabs.setObjectName("mainNav")
+        self.tabs.addTab(self._page_today(), "当前值日")
+        self.tabs.addTab(self._page_groups(), "小组管理")
+        self.tabs.addTab(self._page_areas(), "清洁区")
+        self.tabs.addTab(self._page_preview(), "换组顺序")
+        self.tabs.addTab(self._page_history(), "更换记录")
+        self.tabs.addTab(self._page_settings(), "设置")
+        self.tabs.currentChanged.connect(self._on_tab)
+        root.addWidget(self.tabs, 1)
+
+        # 下拉选组在触屏上支持手指上下滑动
+        for combo in self.findChildren(QComboBox):
+            combo.setMaxVisibleItems(8)
+            combo.view().setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+            enable_touch_scroll(combo.view())
+
+        self._clock = QTimer(self)
+        self._clock.setInterval(30_000)
+        self._clock.timeout.connect(self._tick_last_switch)
+        self.store.changed.connect(self._sync_today)
+
+    def _sync_today(self):
+        if self.isVisible() and self.tabs.currentIndex() == 0 and not self._loading:
+            self.refresh_today()
+
+    # ================================================================ 通用
+    def _panel(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("panel")
+        return f
+
+    def _notify(self):
+        self.store.touch()
+
+    def _on_tab(self, idx: int):
+        if idx == 0:
+            self.refresh_today()
+        elif idx == 1:
+            self.refresh_groups()
+        elif idx == 2:
+            self.refresh_areas()
+        elif idx == 3:
+            self.refresh_preview()
+        elif idx == 4:
+            self.refresh_history()
+        elif idx == 5:
+            self.refresh_settings()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._clock.start()
+        self._on_tab(self.tabs.currentIndex())
+
+    def hideEvent(self, e):
+        self._clock.stop()
+        super().hideEvent(e)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if hasattr(self, "lb_tip"):
+            self.lb_tip.setVisible(self.width() >= 640)
+
+    def closeEvent(self, e):
+        e.ignore()
+        self.hide()
+
+    def _tick_last_switch(self):
+        if hasattr(self, "lb_last_switch"):
+            self.lb_last_switch.setText("距上次换组：" + self.store.last_switch_text)
+
+    # ================================================================ 当前值日
+    def _page_today(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        host = QWidget()
+        lay = QVBoxLayout(host)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(12)
+
+        self.lb_today_head = QLabel("当前值日")
+        self.lb_today_head.setObjectName("sec")
+        lay.addWidget(self.lb_today_head)
+
+        # 教室值日
+        p1 = self._panel()
+        self.panel_classroom = p1
+        g1 = QGridLayout(p1)
+        g1.setContentsMargins(16, 14, 16, 14)
+        g1.setHorizontalSpacing(12)
+        g1.setVerticalSpacing(8)
+        t1 = QLabel("教室值日生")
+        t1.setObjectName("sec")
+        g1.addWidget(t1, 0, 0, 1, 2)
+        self.cb_classroom = QComboBox()
+        self.cb_classroom.setMinimumHeight(44)
+        self.cb_classroom.currentIndexChanged.connect(self._on_classroom_changed)
+        g1.addWidget(self.cb_classroom, 1, 0, 1, 2)
+        self.lb_classroom_members = QLabel("")
+        self.lb_classroom_members.setObjectName("hint")
+        self.lb_classroom_members.setWordWrap(True)
+        g1.addWidget(self.lb_classroom_members, 2, 0, 1, 2)
+        lay.addWidget(p1)
+
+        # 清洁区
+        p2 = self._panel()
+        self.panel_cleaning = p2
+        v2 = QVBoxLayout(p2)
+        v2.setContentsMargins(16, 14, 16, 14)
+        v2.setSpacing(8)
+        row2 = QHBoxLayout()
+        row2.setSpacing(8)
+        t2 = QLabel("清洁区负责小组")
+        t2.setObjectName("sec")
+        row2.addWidget(t2)
+        self.lb_cleaning_area = QLabel("清洁区")
+        self.lb_cleaning_area.setObjectName("hint")
+        row2.addWidget(self.lb_cleaning_area)
+        row2.addStretch(1)
+        v2.addLayout(row2)
+        self.cb_cleaning = QComboBox()
+        self.cb_cleaning.setMinimumHeight(44)
+        self.cb_cleaning.currentIndexChanged.connect(self._on_cleaning_changed)
+        v2.addWidget(self.cb_cleaning)
+        self.lb_cleaning_members = QLabel("")
+        self.lb_cleaning_members.setObjectName("hint")
+        self.lb_cleaning_members.setWordWrap(True)
+        v2.addWidget(self.lb_cleaning_members)
+        lay.addWidget(p2)
+
+        # 手动换组
+        p3 = self._panel()
+        v3 = QVBoxLayout(p3)
+        v3.setContentsMargins(16, 14, 16, 14)
+        v3.setSpacing(8)
+        self.lb_last_switch = QLabel("距上次换组：")
+        self.lb_last_switch.setObjectName("hint")
+        self.lb_last_switch.setWordWrap(True)
+        v3.addWidget(self.lb_last_switch)
+        self.btn_next = QPushButton("换下一组")
+        self.btn_next.setObjectName("primary")
+        self.btn_next.setMinimumHeight(48)
+        self.btn_next.setAutoRepeat(False)
+        self.btn_next.setToolTip("教室按教室小组列表前进一组；清洁区按当前方向前进/后退；不点就一直保持当前值日组")
+        self.btn_next.clicked.connect(self._advance)
+        v3.addWidget(self.btn_next)
+
+        only_row = QHBoxLayout()
+        only_row.setSpacing(8)
+        self.btn_class_only = QPushButton("只换教室")
+        self.btn_class_only.setMinimumHeight(42)
+        self.btn_class_only.setAutoRepeat(False)
+        self.btn_class_only.setToolTip("教室值日换到下一轮，清洁区保持不动")
+        self.btn_class_only.clicked.connect(lambda: self._advance_kind("classroom"))
+        self.btn_clean_only = QPushButton("只换清洁区")
+        self.btn_clean_only.setMinimumHeight(42)
+        self.btn_clean_only.setAutoRepeat(False)
+        self.btn_clean_only.setToolTip("清洁区换到下一轮，教室保持不动")
+        self.btn_clean_only.clicked.connect(lambda: self._advance_kind("cleaning"))
+        only_row.addWidget(self.btn_class_only)
+        only_row.addWidget(self.btn_clean_only)
+        v3.addLayout(only_row)
+
+        self.lb_today_hint = QLabel(
+            "不点「换下一组」就一直保持这组值日；下拉框可直接改当前值日组，触屏可上下滑动选组。"
+            "「只换教室 / 只换清洁区」只改其中一项，另一项保持不动。")
+        self.lb_today_hint.setObjectName("hint")
+        self.lb_today_hint.setWordWrap(True)
+        v3.addWidget(self.lb_today_hint)
+        lay.addWidget(p3)
+        lay.addStretch(1)
+
+        scroll.setWidget(host)
+        enable_touch_scroll(scroll)
+        outer.addWidget(scroll)
+        return page
+
+    def _on_classroom_changed(self, _idx):
+        if self._loading:
+            return
+        self.store.set_current_classroom(self.cb_classroom.currentData())
+        self._update_classroom_members()
+        self._tick_last_switch()
+        self.data_changed.emit()
+
+    def _on_cleaning_changed(self, _idx):
+        if self._loading:
+            return
+        self.store.set_current_cleaning(self.cb_cleaning.currentData())
+        self._update_cleaning_members()
+        self._tick_last_switch()
+        self.data_changed.emit()
+
+    def _update_classroom_members(self):
+        g = self.store.group_by_id(self.cb_classroom.currentData(), "classroom")
+        if not g:
+            self.lb_classroom_members.setText("")
+            return
+        ms = split_members(g.get("members", ""))
+        if self.store.paired:
+            self.lb_classroom_members.setText("\n".join(
+                f"{group['name']}    {group['members'] or '未填写姓名'}"
+                for group in self.store.classroom_at()))
+            return
+        self.lb_classroom_members.setText("成员：" + ("、".join(ms) if ms else "（未填写）"))
+
+    def _update_cleaning_members(self):
+        if self.store.show_cleaning and self.store.group_count("cleaning") == 2:
+            self.lb_cleaning_members.setText("\n".join(
+                f"{group['name']}    {group['members'] or '未填写姓名'}"
+                for group in self.store.duty_at("cleaning")))
+            return
+        target = "cleaning" if self.store.group_mode == "separate" else "classroom"
+        g = self.store.group_by_id(self.cb_cleaning.currentData(), target)
+        if not g:
+            self.lb_cleaning_members.setText("")
+            return
+        ms = split_members(g.get("members", ""))
+        self.lb_cleaning_members.setText("成员：" + ("、".join(ms) if ms else "（未填写）"))
+
+    @staticmethod
+    def _group_text(group) -> str:
+        ms = split_members(group.get("members", ""))
+        detail = "、".join(ms) if ms else "未填写姓名"
+        return f"{group.get('name', '')}  ·  {detail}"
+
+    def _advance(self):
+        self._advance_kind("both")
+
+    def _advance_kind(self, kind: str):
+        if not self.store.advance(kind):
+            return
+        self.refresh_today()
+        button = {
+            "both": self.btn_next,
+            "classroom": self.btn_class_only,
+            "cleaning": self.btn_clean_only,
+        }[kind]
+        # 短暂禁用，触屏重复事件/误触不会连跳
+        button.setEnabled(False)
+        QTimer.singleShot(700, lambda b=button: b.setEnabled(self._advance_buttons_enabled(kind)))
+        self.data_changed.emit()
+
+    def _advance_buttons_enabled(self, kind: str) -> bool:
+        return any(self.store.groups_for(pool) for pool in self.store.visible_kinds
+                   if kind in ("both", pool))
+
+    def refresh_today(self):
+        self._loading = True
+        try:
+            plan = self.store.resolve()
+            mode = "共用名单" if self.store.group_mode == "shared" else "分开名单"
+            show_cleaning = self.store.show_cleaning
+            both = self.store.display_scope == "both"
+            extra = "" if both else (" · 仅清洁区" if show_cleaning else " · 仅教室")
+            self.lb_today_head.setText(
+                f"当前值日 · {plan.date_cn} {plan.weekday_cn} · {mode}{extra}")
+            self.panel_classroom.setVisible(self.store.show_classroom)
+            self.panel_cleaning.setVisible(show_cleaning)
+            self.btn_clean_only.setVisible(both)
+            self.btn_class_only.setVisible(both)
+            self.btn_next.setToolTip("按所选值日范围轮换，隐藏的排班保持不变")
+            self.lb_today_hint.setText(
+                "不点「换下一组」就一直保持这组值日；下拉框可直接改当前值日组，触屏可上下滑动选组。"
+                "「只换教室 / 只换清洁区」只改其中一项，另一项保持不动。"
+                if both else ("仅轮换清洁区，教室排班已保留。" if show_cleaning else
+                              "仅轮换教室，清洁区排班已保留。"))
+
+            class_groups = self.store.groups_for("classroom")
+            clean_groups = self.store.groups_for("cleaning")
+            self.cb_classroom.blockSignals(True)
+            self.cb_classroom.clear()
+            if not class_groups:
+                self.cb_classroom.addItem("请先在「小组管理」中添加小组", None)
+            for g in class_groups:
+                self.cb_classroom.addItem(self._group_text(g), g.get("id"))
+            if plan.classroom:
+                i = self.cb_classroom.findData(plan.classroom.get("id"))
+                if i >= 0:
+                    self.cb_classroom.setCurrentIndex(i)
+            self.cb_classroom.blockSignals(False)
+            self._update_classroom_members()
+
+            area = self.store.cleaning_area
+            self.lb_cleaning_area.setText("名称：" + (area.get("name") or "清洁区"))
+            self.cb_cleaning.blockSignals(True)
+            self.cb_cleaning.clear()
+            if not clean_groups:
+                self.cb_cleaning.addItem("请先在「小组管理」中添加小组", None)
+            for g in clean_groups:
+                self.cb_cleaning.addItem(self._group_text(g), g.get("id"))
+            current = plan.areas[0][1] if plan.areas else None
+            if current:
+                i = self.cb_cleaning.findData(current.get("id"))
+                if i >= 0:
+                    self.cb_cleaning.setCurrentIndex(i)
+            self.cb_cleaning.blockSignals(False)
+            self._update_cleaning_members()
+
+            self.lb_last_switch.setText("距上次换组：" + self.store.last_switch_text)
+            self.btn_next.setEnabled(self._advance_buttons_enabled("both"))
+            self.btn_class_only.setEnabled(self._advance_buttons_enabled("classroom"))
+            self.btn_clean_only.setEnabled(self._advance_buttons_enabled("cleaning"))
+        finally:
+            self._loading = False
+
+    # ================================================================ 小组管理
+    def _page_groups(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(10)
+
+        self.lb_groups_mode = QLabel("")
+        self.lb_groups_mode.setObjectName("hint")
+        self.lb_groups_mode.setWordWrap(True)
+        lay.addWidget(self.lb_groups_mode)
+
+        self.groups_shared_editor = GroupListEditor(self, "shared")
+        self.groups_class_editor = GroupListEditor(self, "classroom")
+        self.groups_clean_editor = GroupListEditor(self, "cleaning")
+
+        self.groups_separate_tabs = QTabWidget()
+        self.groups_separate_tabs.addTab(self.groups_class_editor, "教室小组")
+        self.groups_separate_tabs.addTab(self.groups_clean_editor, "清洁区小组")
+
+        self.groups_stack = QStackedWidget()
+        self.groups_stack.addWidget(self.groups_shared_editor)
+        self.groups_stack.addWidget(self.groups_separate_tabs)
+        lay.addWidget(self.groups_stack, 1)
+
+        # 兼容旧自测脚本：默认共用模式下的小组滚动区
+        self.groups_scroll = self.groups_shared_editor.scroll
+        return page
+
+    def refresh_groups(self):
+        if self.store.group_mode == "shared":
+            self.lb_groups_mode.setText(
+                "共用一份名单：教室和清洁区使用同一批小组；教室正序，"
+                "清洁区方向在「设置」里调整。成员用顿号或逗号分隔。")
+            self.groups_stack.setCurrentWidget(self.groups_shared_editor)
+            self.groups_shared_editor.refresh()
+        else:
+            self.lb_groups_mode.setText(
+                "分开两套名单：教室和清洁区各自维护组员与顺序，"
+                "两套都按正序轮换。成员用顿号或逗号分隔。")
+            self.groups_stack.setCurrentWidget(self.groups_separate_tabs)
+            self.groups_class_editor.refresh()
+            self.groups_clean_editor.refresh()
+
+    def _edit_group(self, gid: str, target: str = "shared",
+                    name: Optional[str] = None, members: Optional[str] = None):
+        g = self.store.group_by_id(gid, "cleaning" if target == "cleaning" else "shared")
+        if not g:
+            return
+        if name is not None:
+            g["name"] = name
+        if members is not None:
+            g["members"] = members
+        self._notify()
+        if self.tabs.currentIndex() == 0:
+            self.refresh_today()
+
+    def _add_group(self, target: str = "shared"):
+        self.store.add_group(target)
+        self.refresh_groups()
+        self.data_changed.emit()
+
+    def _del_group(self, gid: str, target: str = "shared"):
+        g = self.store.group_by_id(gid, "cleaning" if target == "cleaning" else "shared")
+        if not g:
+            return
+        r = QMessageBox.question(self, "删除小组",
+                                 f"确定删除「{g.get('name','')}」吗？"
+                                 "如果它正在值日，会自动换成其他小组。",
+                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if r != QMessageBox.Yes:
+            return
+        self.store.remove_group(gid, target)
+        self.refresh_groups()
+        self.data_changed.emit()
+
+    def _move_group(self, gid: str, target: str, delta: int):
+        self.store.move_group(gid, target, delta)
+        self.refresh_groups()
+        self.data_changed.emit()
+
+    # ================================================================ 清洁区
+    def _page_areas(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(12)
+
+        p = self._panel()
+        v = QVBoxLayout(p)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(10)
+        t = QLabel("清洁区设置")
+        t.setObjectName("sec")
+        v.addWidget(t)
+
+        hint = QLabel("清洁区每轮可安排一组或两组。共用名单支持正序和倒序，独立名单按正序轮换。")
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        v.addWidget(hint)
+
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(QLabel("清洁区名称"))
+        self.ed_area_name = QLineEdit()
+        self.ed_area_name.setPlaceholderText("如：卫生区")
+        self.ed_area_name.textEdited.connect(self._edit_area_name)
+        row.addWidget(self.ed_area_name, 1)
+        v.addLayout(row)
+
+        lb_note = QLabel("悬浮窗统一显示「清洁区」标题，只展示负责小组的成员姓名。")
+        lb_note.setObjectName("hint")
+        lb_note.setWordWrap(True)
+        v.addWidget(lb_note)
+        self.lb_area_disabled = QLabel("当前仅显示教室值日。")
+        self.lb_area_disabled.setObjectName("hint")
+        self.lb_area_disabled.setWordWrap(True)
+        v.addWidget(self.lb_area_disabled)
+        lay.addWidget(p)
+        lay.addStretch(1)
+        return page
+
+    def refresh_areas(self):
+        name = self.store.cleaning_area.get("name") or "清洁区"
+        if self.ed_area_name.text() != name:
+            self.ed_area_name.setText(name)
+        self.lb_area_disabled.setVisible(not self.store.show_cleaning)
+
+    def _edit_area_name(self, text: str):
+        if self._loading or text.strip() == self.store.cleaning_area["name"]:
+            return
+        self.store.set_area_name(text)
+        self.data_changed.emit()
+
+    # ================================================================ 换组顺序
+    def _page_preview(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(10)
+
+        hint = QLabel("从当前值日组开始，接下来 14 次手动换组的顺序；不点「换下一组」就会一直保持当前组。")
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+
+        self.table = QTableWidget()
+        self.table.setColumnCount(3)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setSelectionMode(QTableWidget.NoSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.verticalHeader().setDefaultSectionSize(38)
+        enable_touch_scroll(self.table)
+        lay.addWidget(self.table, 1)
+        return page
+
+    def refresh_preview(self):
+        name = self.store.cleaning_area.get("name") or "清洁区"
+        pools = self.store.visible_kinds
+        cols = ["步骤"] + ["教室值日" if pool == "classroom" else name for pool in pools]
+        self.table.setColumnCount(len(cols))
+        self.table.setHorizontalHeaderLabels(cols)
+        self.table.setRowCount(14)
+        for r in range(14):
+            label = "当前" if r == 0 else f"换 {r} 次"
+            item = QTableWidgetItem(label)
+            if r == 0:
+                item.setForeground(QColor(C["accent"]))
+            self.table.setItem(r, 0, item)
+            for col, pool in enumerate(pools, 1):
+                names = "、".join(g["name"] for g in self.store.duty_at(pool, r))
+                self.table.setItem(r, col, QTableWidgetItem(names or "—"))
+
+    # ================================================================ 更换记录
+    KIND_LABELS = {
+        "both": "换下一组",
+        "classroom": "只换教室",
+        "cleaning": "只换清洁区",
+        "manual_classroom": "手动选教室",
+        "manual_cleaning": "手动选清洁区",
+        "delete_fix": "删除小组后自动调整",
+    }
+
+    @staticmethod
+    def _history_time(at: str) -> str:
+        dt = parse_datetime(at)
+        if dt is None:
+            return at
+        if dt.date() == _dt.date.today():
+            return dt.strftime("今天 %H:%M")
+        return dt.strftime("%m-%d %H:%M")
+
+    @staticmethod
+    def _history_change(item) -> str:
+        if not isinstance(item, dict):
+            return "—"
+        from_item = item.get("from")
+        to_item = item.get("to")
+        if from_item is None and to_item is None:
+            return "—"
+        old = (from_item or {}).get("name") or "—"
+        new = (to_item or {}).get("name") or "—"
+        if old == new:
+            return new
+        return f"{old} → {new}"
+
+    def _page_history(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(10)
+
+        p = self._panel()
+        v = QVBoxLayout(p)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(6)
+        self.lb_history_summary = QLabel("暂无更换记录")
+        self.lb_history_summary.setObjectName("sec")
+        self.lb_history_summary.setWordWrap(True)
+        v.addWidget(self.lb_history_summary)
+        self.lb_history_detail = QLabel("")
+        self.lb_history_detail.setObjectName("hint")
+        self.lb_history_detail.setWordWrap(True)
+        v.addWidget(self.lb_history_detail)
+        lay.addWidget(p)
+
+        hint = QLabel("记录每次换组、只换单项和手动选组；最多保留最近 200 条。")
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+
+        self.history_table = QTableWidget()
+        self.history_table.setColumnCount(4)
+        self.history_table.verticalHeader().setVisible(False)
+        self.history_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.history_table.setSelectionMode(QTableWidget.NoSelection)
+        self.history_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.history_table.verticalHeader().setDefaultSectionSize(40)
+        enable_touch_scroll(self.history_table)
+        lay.addWidget(self.history_table, 1)
+        return page
+
+    def refresh_history(self):
+        hist = []
+        for row in self.store.history:
+            item = dict(row)
+            for pool in ("classroom", "cleaning"):
+                if pool not in item and pool + "_before" in item:
+                    item[pool] = {"from": {"name": item.get(pool + "_before")},
+                                  "to": {"name": item.get(pool + "_after")}}
+            item.setdefault("kind", "换组")
+            hist.append(item)
+        pools = self.store.visible_kinds
+        labels = {"classroom": "教室", "cleaning": "清洁区"}
+        cols = ["时间", "操作"] + [labels[pool] for pool in pools]
+        self.history_table.setColumnCount(len(cols))
+        self.history_table.setHorizontalHeaderLabels(cols)
+
+        if not hist:
+            self.lb_history_summary.setText("暂无更换记录")
+            self.lb_history_detail.setText(
+                "点「换下一组」「只换教室」或手动选组后，这里会显示上次换了什么。")
+            self.history_table.setRowCount(0)
+            return
+
+        last = hist[0]
+        label = self.KIND_LABELS.get(last.get("kind", ""), last.get("kind", ""))
+        when = self._history_time(last.get("at", ""))
+        self.lb_history_summary.setText(
+            f"上次更换：{when}（{elapsed_since(last.get('at', ''))}） · {label}")
+        parts = [labels[pool] + " " + self._history_change(last.get(pool)) for pool in pools]
+        self.lb_history_detail.setText(" · ".join(parts))
+
+        self.history_table.setRowCount(len(hist))
+        for r, item in enumerate(hist):
+            label = self.KIND_LABELS.get(item.get("kind", ""), item.get("kind", ""))
+            values = [self._history_time(item.get("at", "")), label]
+            values.extend(self._history_change(item.get(pool)) for pool in pools)
+            for c, text in enumerate(values):
+                cell = QTableWidgetItem(text)
+                if r == 0:
+                    cell.setForeground(QColor(C["accent"]))
+                self.history_table.setItem(r, c, cell)
+
+    # ================================================================ 设置
+    def _page_settings(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        self.section = QComboBox()
+        self.section.setAccessibleName("设置分区")
+        self.section.setMinimumHeight(40)
+        outer.addWidget(self.section)
+        scroll.setWidgetResizable(True)
+        host = QWidget()
+        lay = QVBoxLayout(host)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(14)
+
+        # 小组模式与方向
+        p = self._panel()
+        v = QVBoxLayout(p)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(10)
+        t = QLabel("小组与轮换")
+        t.setObjectName("sec")
+        v.addWidget(t)
+
+        mrow = QHBoxLayout()
+        mrow.setSpacing(10)
+        mrow.addWidget(QLabel("小组名单"))
+        self.cb_group_mode = QComboBox()
+        self.cb_group_mode.addItem("共用一份名单（教室/清洁区一起）", "shared")
+        self.cb_group_mode.addItem("分开两套名单（各自维护）", "separate")
+        self.cb_group_mode.currentIndexChanged.connect(self._change_group_mode)
+        mrow.addWidget(self.cb_group_mode, 1)
+        v.addLayout(mrow)
+
+        drow = QHBoxLayout()
+        drow.setSpacing(10)
+        drow.addWidget(QLabel("清洁区方向"))
+        self.cb_cleaning_direction = QComboBox()
+        self.cb_cleaning_direction.addItem("正序（1→N）", "forward")
+        self.cb_cleaning_direction.addItem("倒序（N→1）", "reverse")
+        self.cb_cleaning_direction.currentIndexChanged.connect(self._change_cleaning_direction)
+        drow.addWidget(self.cb_cleaning_direction, 1)
+        v.addLayout(drow)
+
+        self.lb_group_mode_hint = QLabel("")
+        self.lb_group_mode_hint.setObjectName("hint")
+        self.lb_group_mode_hint.setWordWrap(True)
+        v.addWidget(self.lb_group_mode_hint)
+
+        lay.addWidget(p)
+
+        # 悬浮窗
+        p2 = self._panel()
+        v2 = QVBoxLayout(p2)
+        v2.setContentsMargins(16, 14, 16, 14)
+        v2.setSpacing(10)
+        t2 = QLabel("悬浮窗")
+        t2.setObjectName("sec")
+        v2.addWidget(t2)
+
+        scope_row = QHBoxLayout()
+        scope_row.addWidget(QLabel("显示范围"))
+        self.cb_scope = QComboBox()
+        self.cb_scope.setAccessibleName("显示范围")
+        self.cb_scope.addItem("教室和清洁区", "both")
+        self.cb_scope.addItem("只显示教室", "classroom")
+        self.cb_scope.addItem("只显示清洁区", "cleaning")
+        self.cb_scope.currentIndexChanged.connect(self._change_scope)
+        scope_row.addWidget(self.cb_scope, 1)
+        v2.addLayout(scope_row)
+
+        self.ck_top = QCheckBox("悬浮窗总在最前面（置顶）")
+        self.ck_top.toggled.connect(self._toggle_top)
+        v2.addWidget(self.ck_top)
+
+        self.ck_members = QCheckBox("显示成员姓名")
+        self.ck_members.toggled.connect(self._toggle_members)
+        v2.addWidget(self.ck_members)
+
+        self.cb_float_layout = QComboBox()
+        self.cb_float_layout.setMinimumHeight(38)
+        for text, mode in (("只显示当前组", "single"), ("当前组与下一组并排", "side"),
+                           ("当前组与下一组上下排列", "stack"),
+                           ("下一组显示在清洁区下方", "current_next"),
+                           ("两组同时值日，每次轮换两组", "paired")):
+            self.cb_float_layout.addItem(text, mode)
+        layout_row = QHBoxLayout()
+        layout_row.addWidget(QLabel("教室值日显示"))
+        layout_row.addWidget(self.cb_float_layout, 1)
+        self.cb_float_layout.currentIndexChanged.connect(self._change_float_layout)
+        v2.addLayout(layout_row)
+        cleaning_row = QHBoxLayout()
+        cleaning_row.addWidget(QLabel("清洁区值日显示"))
+        self.cb_cleaning_layout = QComboBox()
+        self.cb_cleaning_layout.setAccessibleName("清洁区值日显示")
+        self.cb_cleaning_layout.addItem("只显示当前组", False)
+        self.cb_cleaning_layout.addItem("两组同时值日，每次轮换两组", True)
+        self.cb_cleaning_layout.currentIndexChanged.connect(
+            lambda: self._float_option("cleaning_paired", self.cb_cleaning_layout.currentData()))
+        cleaning_row.addWidget(self.cb_cleaning_layout, 1)
+        v2.addLayout(cleaning_row)
+        flags = QHBoxLayout()
+        self.float_fields = {}
+        for key, text in (("show_date", "日期"), ("show_weekday", "星期"), ("show_elapsed", "换组间隔")):
+            box = QCheckBox(text)
+            box.toggled.connect(lambda on, name=key: self._float_option(name, on))
+            self.float_fields[key] = box
+            flags.addWidget(box)
+        v2.addLayout(flags)
+        self.name_scale = QComboBox()
+        for percent in (75, 90, 100, 110, 125, 150):
+            self.name_scale.addItem(f"{percent}%", percent / 100)
+        self.name_scale.currentIndexChanged.connect(
+            lambda: self._float_option("float_scale", self.name_scale.currentData()))
+        size_row = QHBoxLayout()
+        size_row.addWidget(QLabel("姓名字号"))
+        size_row.addWidget(self.name_scale, 1)
+        v2.addLayout(size_row)
+
+        self.ck_float_lock = QCheckBox("悬浮窗换组需要方向解锁（防止学生偷换）")
+        self.ck_float_lock.toggled.connect(self._toggle_float_lock)
+        v2.addWidget(self.ck_float_lock)
+        lb_float_lock = QLabel("开启后，点悬浮窗卡片或菜单换组时需依次点 ↑ ↓ ← →；解锁 5 分钟内有效。")
+        lb_float_lock.setObjectName("hint")
+        lb_float_lock.setWordWrap(True)
+        v2.addWidget(lb_float_lock)
+
+        self.ck_through = QCheckBox("锁定悬浮窗（鼠标穿透，点击直接落到桌面）")
+        self.ck_through.toggled.connect(self._toggle_click_through)
+        v2.addWidget(self.ck_through)
+        lb_through = QLabel("开启后谁也点不到悬浮窗，适合防学生乱点；"
+                            "想在托盘图标右键菜单里取消锁定，或在这里关掉。")
+        lb_through.setObjectName("hint")
+        lb_through.setWordWrap(True)
+        v2.addWidget(lb_through)
+
+        orow = QHBoxLayout()
+        orow.setSpacing(10)
+        orow.addWidget(QLabel("背景不透明度"))
+        self.sl_opacity = QSlider(Qt.Horizontal)
+        self.sl_opacity.setRange(30, 100)
+        self.sl_opacity.setMinimumHeight(32)
+        self.sl_opacity.valueChanged.connect(self._change_opacity)
+        orow.addWidget(self.sl_opacity, 1)
+        self.lb_opacity = QLabel("65%")
+        self.lb_opacity.setMinimumWidth(48)
+        orow.addWidget(self.lb_opacity)
+        v2.addLayout(orow)
+
+        brow = QHBoxLayout()
+        b1 = QPushButton("把悬浮窗移回屏幕右上角")
+        b1.clicked.connect(self._reset_float_pos)
+        brow.addWidget(b1)
+        brow.addStretch(1)
+        v2.addLayout(brow)
+        lay.addWidget(p2)
+
+        # 悬浮窗背景
+        pbg = self._panel()
+        vbg = QVBoxLayout(pbg)
+        vbg.setContentsMargins(16, 14, 16, 14)
+        vbg.setSpacing(10)
+        tbg = QLabel("悬浮窗背景")
+        tbg.setObjectName("sec")
+        vbg.addWidget(tbg)
+        self.lb_background = QLabel("默认背景（蓝灰玻璃）")
+        self.lb_background.setObjectName("hint")
+        self.lb_background.setWordWrap(True)
+        vbg.addWidget(self.lb_background)
+        bgrow = QHBoxLayout()
+        bgrow.setSpacing(8)
+        self.btn_bg_choose = QPushButton("选择本地 PNG…")
+        self.btn_bg_choose.setMinimumHeight(40)
+        self.btn_bg_choose.clicked.connect(self._choose_background)
+        self.btn_bg_clear = QPushButton("恢复默认背景")
+        self.btn_bg_clear.setMinimumHeight(40)
+        self.btn_bg_clear.clicked.connect(self._clear_background)
+        bgrow.addWidget(self.btn_bg_choose)
+        bgrow.addWidget(self.btn_bg_clear)
+        bgrow.addStretch(1)
+        vbg.addLayout(bgrow)
+        lb_bg_hint = QLabel("选择本地 PNG 后会复制到程序数据目录；会自动铺满并加一层深色遮罩，保证文字可读。")
+        lb_bg_hint.setObjectName("hint")
+        lb_bg_hint.setWordWrap(True)
+        vbg.addWidget(lb_bg_hint)
+        lay.addWidget(pbg)
+
+        # 开机自启
+        p3 = self._panel()
+        v3 = QVBoxLayout(p3)
+        v3.setContentsMargins(16, 14, 16, 14)
+        v3.setSpacing(10)
+        t3 = QLabel("启动与运行")
+        t3.setObjectName("sec")
+        v3.addWidget(t3)
+        self.ck_auto = QCheckBox("开机自动启动（登录后自动显示悬浮窗）")
+        self.ck_auto.toggled.connect(self._toggle_autostart)
+        v3.addWidget(self.ck_auto)
+        lb_auto = QLabel("写入当前用户的开机启动项，无需管理员权限。")
+        lb_auto.setObjectName("hint")
+        v3.addWidget(lb_auto)
+        self.animation_boxes = {}
+        for key, label in (
+            ("anim_enabled", "启用动画"), ("anim_splash", "开机描边动画"),
+            ("anim_entrance", "悬浮窗入场动画"), ("anim_switch", "换组淡入动画"),
+            ("anim_low_power", "低性能模式（暂停动画）"),
+        ):
+            box = QCheckBox(label)
+            box.setMinimumHeight(34)
+            box.toggled.connect(lambda on, name=key: self._toggle_animation(name, on))
+            self.animation_boxes[key] = box
+            v3.addWidget(box)
+        lay.addWidget(p3)
+
+        # 安全
+        psec = self._panel()
+        vsec = QVBoxLayout(psec)
+        vsec.setContentsMargins(16, 14, 16, 14)
+        vsec.setSpacing(10)
+        tsec = QLabel("管理密码")
+        tsec.setObjectName("sec")
+        vsec.addWidget(tsec)
+        self.ck_lock_admin = QCheckBox("打开管理界面需要密码（防止学生偷改小组）")
+        self.ck_lock_admin.toggled.connect(self._toggle_lock_admin)
+        vsec.addWidget(self.ck_lock_admin)
+        self.lb_security = QLabel("")
+        self.lb_security.setObjectName("hint")
+        self.lb_security.setWordWrap(True)
+        vsec.addWidget(self.lb_security)
+        self.btn_password = QPushButton("设置管理密码")
+        self.btn_password.setMinimumHeight(40)
+        self.btn_password.clicked.connect(self._change_admin_password)
+        vsec.addWidget(self.btn_password)
+
+        self.ck_gesture = QCheckBox("使用手势密码（3x3 连线，触屏更好按）")
+        self.ck_gesture.toggled.connect(self._toggle_gesture)
+        vsec.addWidget(self.ck_gesture)
+        lb_g = QLabel("打开后点下面的按钮画一遍手势（至少连 4 个点）；"
+                      "之后打开管理界面只需画手势，不用输密码。")
+        lb_g.setObjectName("hint")
+        lb_g.setWordWrap(True)
+        vsec.addWidget(lb_g)
+        self.btn_gesture = QPushButton("设置手势密码")
+        self.btn_gesture.setMinimumHeight(40)
+        self.btn_gesture.clicked.connect(self._set_gesture)
+        vsec.addWidget(self.btn_gesture)
+
+        self.btn_quick = QPushButton("快速配置 / 一键导入配置…")
+        self.btn_quick.setMinimumHeight(40)
+        self.btn_quick.clicked.connect(self._open_quick_config)
+        vsec.addWidget(self.btn_quick)
+        wizard = QPushButton("打开新手配置向导…")
+        wizard.setMinimumHeight(40)
+        wizard.clicked.connect(self._open_onboard)
+        vsec.addWidget(wizard)
+        lay.addWidget(psec)
+
+        # ClassIsland 插件测试
+        pci = self._panel()
+        vci = QVBoxLayout(pci)
+        vci.setContentsMargins(16, 14, 16, 14)
+        vci.setSpacing(10)
+        tci = QLabel("ClassIsland 插件（可选）")
+        tci.setObjectName("sec")
+        vci.addWidget(tci)
+        lb_ci = QLabel("安装 ClassIsland 的「值日提醒 V2」插件，并在插件设置里选择提醒时间。"
+                       "安装插件后，点下面的按钮会在 ClassIsland 里立即弹出一条测试提醒，"
+                       "不需要等到设定时间。")
+        lb_ci.setObjectName("hint")
+        lb_ci.setWordWrap(True)
+        vci.addWidget(lb_ci)
+        self.ck_plugin = QCheckBox("启用 V2 的 ClassIsland 定时提醒")
+        self.ck_plugin.setMinimumHeight(34)
+        self.ck_plugin.toggled.connect(self._toggle_plugin)
+        vci.addWidget(self.ck_plugin)
+        self.btn_plugin_test = QPushButton("发送 ClassIsland 测试提醒")
+        self.btn_plugin_test.setMinimumHeight(40)
+        self.btn_plugin_test.clicked.connect(self._send_plugin_test)
+        vci.addWidget(self.btn_plugin_test)
+        self.lb_plugin_test = QLabel("")
+        self.lb_plugin_test.setObjectName("hint")
+        self.lb_plugin_test.setWordWrap(True)
+        vci.addWidget(self.lb_plugin_test)
+        lay.addWidget(pci)
+
+        # 本机提醒
+        pr = self._panel()
+        vr = QVBoxLayout(pr)
+        vr.setContentsMargins(16, 14, 16, 14)
+        vr.setSpacing(10)
+        tr = QLabel("本机定时提醒")
+        tr.setObjectName("sec")
+        vr.addWidget(tr)
+
+        self.ck_remind = QCheckBox("到点用托盘气泡提醒该换组了")
+        self.ck_remind.toggled.connect(self._toggle_remind)
+        vr.addWidget(self.ck_remind)
+
+        rrow = QHBoxLayout()
+        rrow.setSpacing(8)
+        rrow.addWidget(QLabel("提醒时间"))
+        self.ed_remind_times = QLineEdit("")
+        self.ed_remind_times.setMinimumHeight(38)
+        self.ed_remind_times.setPlaceholderText("例如 07:40、16:20（多个用逗号或换行分隔）")
+        self.ed_remind_times.editingFinished.connect(self._save_remind_times)
+        rrow.addWidget(self.ed_remind_times, 1)
+        vr.addLayout(rrow)
+
+        self.ck_remind_weekend = QCheckBox("周六、周日不提醒")
+        self.ck_remind_weekend.toggled.connect(self._toggle_remind_weekend)
+        vr.addWidget(self.ck_remind_weekend)
+
+        srow = QHBoxLayout()
+        srow.setSpacing(8)
+        srow.addWidget(QLabel("静音时段"))
+        self.ed_remind_silent = QLineEdit("")
+        self.ed_remind_silent.setMinimumHeight(38)
+        self.ed_remind_silent.setPlaceholderText("例如 12:00-13:30，留空表示不静音")
+        self.ed_remind_silent.editingFinished.connect(self._save_remind_silent)
+        srow.addWidget(self.ed_remind_silent, 1)
+        vr.addLayout(srow)
+
+        self.lb_remind_hint = QLabel("")
+        self.lb_remind_hint.setObjectName("hint")
+        self.lb_remind_hint.setWordWrap(True)
+        vr.addWidget(self.lb_remind_hint)
+        lay.addWidget(pr)
+
+        # AI 助手
+        pai = self._panel()
+        vai = QVBoxLayout(pai)
+        vai.setContentsMargins(16, 14, 16, 14)
+        vai.setSpacing(10)
+        tai = QLabel("AI 助手")
+        tai.setObjectName("sec")
+        vai.addWidget(tai)
+
+        self.ck_ai = QCheckBox("启用 AI 助手（小值）")
+        self.ck_ai.toggled.connect(self._toggle_ai)
+        vai.addWidget(self.ck_ai)
+        arow = QHBoxLayout()
+        arow.setSpacing(8)
+        arow.addWidget(QLabel("服务方式"))
+        self.cb_ai_provider = QComboBox()
+        self.cb_ai_provider.setMinimumHeight(38)
+        self.cb_ai_provider.addItem("在线 API（OpenAI 兼容）", "openai")
+        self.cb_ai_provider.addItem("本地模型（Ollama）", "ollama")
+        self.cb_ai_provider.currentIndexChanged.connect(self._change_ai_provider)
+        arow.addWidget(self.cb_ai_provider, 1)
+        vai.addLayout(arow)
+
+        erow = QHBoxLayout()
+        erow.setSpacing(8)
+        erow.addWidget(QLabel("接口地址"))
+        self.ed_ai_endpoint = QLineEdit()
+        self.ed_ai_endpoint.setMinimumHeight(38)
+        self.ed_ai_endpoint.setPlaceholderText("如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434")
+        self.ed_ai_endpoint.editingFinished.connect(self._save_ai_fields)
+        erow.addWidget(self.ed_ai_endpoint, 1)
+        vai.addLayout(erow)
+
+        mrow2 = QHBoxLayout()
+        mrow2.setSpacing(8)
+        mrow2.addWidget(QLabel("模型名"))
+        self.ed_ai_model = QLineEdit()
+        self.ed_ai_model.setMinimumHeight(38)
+        self.ed_ai_model.setPlaceholderText("如 deepseek-chat、qwen2.5:3b")
+        self.ed_ai_model.editingFinished.connect(self._save_ai_fields)
+        mrow2.addWidget(self.ed_ai_model, 1)
+        vai.addLayout(mrow2)
+
+        krow = QHBoxLayout()
+        krow.setSpacing(8)
+        self.key_label = QLabel("API Key")
+        krow.addWidget(self.key_label)
+        self.ed_ai_key = QLineEdit()
+        self.ed_ai_key.setMinimumHeight(38)
+        self.ed_ai_key.setEchoMode(QLineEdit.Password)
+        self.ed_ai_key.setPlaceholderText("本地模型可留空")
+        self.ed_ai_key.editingFinished.connect(self._save_ai_fields)
+        krow.addWidget(self.ed_ai_key, 1)
+        vai.addLayout(krow)
+
+        brow2 = QHBoxLayout()
+        brow2.setSpacing(8)
+        self.btn_models = QPushButton("魔搭模型下载…")
+        self.btn_models.setMinimumHeight(40)
+        self.btn_models.clicked.connect(self._models)
+        brow2.addWidget(self.btn_models)
+        self.btn_ai_test = QPushButton("打开小值")
+        self.btn_ai_test.setMinimumHeight(40)
+        self.btn_ai_test.clicked.connect(self._open_ai_preview)
+        brow2.addWidget(self.btn_ai_test)
+        brow2.addStretch(1)
+        vai.addLayout(brow2)
+        self.ck_search = QCheckBox("本地模型允许联网搜索（必应）")
+        self.ck_search.toggled.connect(self._toggle_search)
+        vai.addWidget(self.ck_search)
+
+        self.lb_ai_state = QLabel("")
+        self.lb_ai_state.setObjectName("hint")
+        self.lb_ai_state.setWordWrap(True)
+        vai.addWidget(self.lb_ai_state)
+        lay.addWidget(pai)
+
+        # 更新
+        pu = self._panel()
+        vu = QVBoxLayout(pu)
+        vu.setContentsMargins(16, 14, 16, 14)
+        vu.setSpacing(10)
+        tu = QLabel("版本更新")
+        tu.setObjectName("sec")
+        vu.addWidget(tu)
+        self.ck_update = QCheckBox("自动检查 GitHub 更新（启动后及每 6 小时）")
+        self.ck_update.toggled.connect(self._toggle_update_check)
+        vu.addWidget(self.ck_update)
+        self.ck_auto_update = QCheckBox("发现新版时自动下载并重启安装")
+        self.ck_auto_update.toggled.connect(self._toggle_update_auto)
+        vu.addWidget(self.ck_auto_update)
+        urow = QHBoxLayout()
+        urow.setSpacing(8)
+        self.btn_update = QPushButton("立即检查更新")
+        self.btn_update.setMinimumHeight(40)
+        self.btn_update.clicked.connect(self._check_update_now)
+        urow.addWidget(self.btn_update)
+        self.btn_open_release = QPushButton("打开发布页")
+        self.btn_open_release.setMinimumHeight(40)
+        self.btn_open_release.setEnabled(False)
+        self.btn_open_release.clicked.connect(self._open_release_page)
+        urow.addWidget(self.btn_open_release)
+        urow.addStretch(1)
+        vu.addLayout(urow)
+        self.lb_update = QLabel("")
+        self.lb_update.setObjectName("hint")
+        self.lb_update.setWordWrap(True)
+        vu.addWidget(self.lb_update)
+        lay.addWidget(pu)
+
+        # 数据
+        p5 = self._panel()
+        v5 = QVBoxLayout(p5)
+        v5.setContentsMargins(16, 14, 16, 14)
+        v5.setSpacing(10)
+        t5 = QLabel("数据")
+        t5.setObjectName("sec")
+        v5.addWidget(t5)
+        self.lb_datapath = QLabel("")
+        self.lb_datapath.setObjectName("hint")
+        self.lb_datapath.setWordWrap(True)
+        v5.addWidget(self.lb_datapath)
+
+        lb_migrate = QLabel("换电脑 / 重装程序：在旧电脑点「导出数据」存成文件，"
+                            "在新电脑点「导入数据」选中它即可，小组、清洁区名称和当前值日组全部还原。")
+        lb_migrate.setObjectName("hint")
+        lb_migrate.setWordWrap(True)
+        v5.addWidget(lb_migrate)
+
+        drow = QHBoxLayout()
+        drow.setSpacing(8)
+        b_exp = QPushButton("导出数据…")
+        b_exp.setObjectName("primary")
+        b_exp.setMinimumHeight(40)
+        b_exp.clicked.connect(self._export_data)
+        b_imp = QPushButton("导入数据…")
+        b_imp.setMinimumHeight(40)
+        b_imp.clicked.connect(self._import_data)
+        drow.addWidget(b_exp)
+        drow.addWidget(b_imp)
+        v5.addLayout(drow)
+
+        drow2 = QHBoxLayout()
+        bo = QPushButton("打开数据目录")
+        bo.clicked.connect(lambda: os.startfile(app_dir()))
+        drow2.addWidget(bo)
+        drow2.addStretch(1)
+        v5.addLayout(drow2)
+        lay.addWidget(p5)
+
+        sections = [("小组与轮换", p), ("悬浮窗", p2), ("背景", pbg), ("启动与动画", p3),
+                    ("密码与快速配置", psec), ("ClassIsland", pci), ("本机提醒", pr),
+                    ("AI 助手", pai), ("版本更新", pu), ("数据", p5)]
+        self.section.addItems([name for name, _ in sections])
+        self.section.activated.connect(
+            lambda i: scroll.verticalScrollBar().setValue(sections[i][1].y() - 8))
+        def sync_section(value):
+            index = max((i for i, (_, panel) in enumerate(sections) if panel.y() <= value + 12), default=0)
+            if value == scroll.verticalScrollBar().maximum() and value:
+                index = len(sections) - 1
+            self.section.setCurrentIndex(index)
+        scroll.verticalScrollBar().valueChanged.connect(sync_section)
+        lay.addStretch(1)
+        scroll.setWidget(host)
+        enable_touch_scroll(scroll)
+        outer.addWidget(scroll)
+        return page
+
+    def refresh_settings(self):
+        self._loading = True
+        try:
+            s = self.store.settings
+            self.cb_group_mode.blockSignals(True)
+            self.cb_group_mode.setCurrentIndex(
+                max(0, self.cb_group_mode.findData(self.store.group_mode)))
+            self.cb_group_mode.blockSignals(False)
+            self.cb_cleaning_direction.blockSignals(True)
+            self.cb_cleaning_direction.setCurrentIndex(
+                max(0, self.cb_cleaning_direction.findData(self.store.cleaning_direction)))
+            self.cb_cleaning_direction.blockSignals(False)
+            shared = self.store.group_mode == "shared"
+            show_cleaning = self.store.show_cleaning
+            self.cb_cleaning_direction.setEnabled(shared and show_cleaning)
+            mode_hint = (
+                "共用模式：教室和清洁区共用名单，清洁区方向可调。"
+                if shared else
+                "分开模式：教室、清洁区各自维护名单，两套都按正序轮换。两种模式各自保存名单。")
+            if not show_cleaning:
+                mode_hint += " 清洁区显示已关闭，换组时只换教室。"
+            self.lb_group_mode_hint.setText(mode_hint)
+            self.cb_scope.setCurrentIndex(self.cb_scope.findData(self.store.display_scope))
+            self.cb_float_layout.setEnabled(self.store.show_classroom)
+            self.cb_cleaning_layout.setEnabled(show_cleaning)
+            self.cb_cleaning_layout.setCurrentIndex(int(bool(s.get("cleaning_paired", False))))
+            self.ck_float_lock.setChecked(self.store.float_switch_locked)
+            self.ck_lock_admin.setChecked(self.store.security_enabled)
+            if self.store.security_enabled:
+                self.lb_security.setText("管理界面已加锁：打开管理界面时需要输入密码。")
+            elif self.store.password_set:
+                self.lb_security.setText("已保存密码，但当前未启用。")
+            else:
+                self.lb_security.setText("尚未设置密码。")
+            self.btn_password.setText("修改管理密码" if self.store.password_set else "设置管理密码")
+            bg = str(s.get("background_image") or "")
+            if bg and os.path.exists(os.path.join(app_dir(), bg)):
+                self.lb_background.setText("当前：" + bg)
+                self.btn_bg_clear.setEnabled(True)
+            else:
+                self.lb_background.setText("默认背景（蓝灰玻璃）")
+                self.btn_bg_clear.setEnabled(False)
+            self.ck_top.setChecked(bool(s.get("always_on_top", False)))
+            self.ck_members.setChecked(bool(s.get("show_members", True)))
+            for key, box in self.float_fields.items():
+                box.setChecked(bool(s.get(key, True)))
+            self.name_scale.setCurrentIndex(self.name_scale.findData(s.get("float_scale", 1.0)))
+            self.ck_through.setChecked(bool(s.get("click_through", False)))
+            self.ck_remind.setChecked(bool(s.get("remind_native", False)))
+            self.ck_remind_weekend.setChecked(bool(s.get("remind_skip_weekend", True)))
+            self.ed_remind_times.setText(str(s.get("remind_times") or ""))
+            self.ed_remind_silent.setText(str(s.get("remind_silent") or ""))
+            self._refresh_remind_hint()
+            val = int(float(s.get("opacity", 0.65)) * 100)
+            self.sl_opacity.setValue(val)
+            self.lb_opacity.setText(f"{val}%")
+            self.ck_auto.setChecked(autostart.is_enabled())
+            self.lb_datapath.setText("数据文件：" + data_path())
+            self.ck_update.setChecked(bool(s.get("update_check", True)))
+            self.ck_auto_update.setChecked(bool(s.get("update_auto", False)))
+            self.ck_auto_update.setEnabled(self.ck_update.isChecked())
+            self.ck_plugin.setChecked(bool(s.get("remind_classisland", False)))
+            mode = s.get("dual_mode", "current_next") if s.get("layout") == "dual" else "single"
+            self.cb_float_layout.setCurrentIndex(max(0, self.cb_float_layout.findData(mode)))
+            for key, box in self.animation_boxes.items():
+                box.setChecked(bool(s.get(key, key != "anim_low_power")))
+            self.ck_gesture.setChecked(bool(self.store.security.get("gesture")))
+            self.ck_ai.setChecked(bool(s.get("ai_enabled", False)))
+            idx = self.cb_ai_provider.findData(str(s.get("ai_provider") or "openai"))
+            self.cb_ai_provider.setCurrentIndex(max(0, idx))
+            self.ed_ai_endpoint.setText(str(s.get("ai_endpoint") or ""))
+            self.ed_ai_model.setText(str(s.get("ai_model") or ""))
+            self.ed_ai_key.setText(str(s.get("ai_key") or ""))
+            self._refresh_ai_state()
+        finally:
+            self._loading = False
+
+    def _float_option(self, key, value):
+        if not self._loading:
+            self.store.set_setting(key, value)
+
+    def _change_float_layout(self, _index):
+        if self._loading:
+            return
+        mode = self.cb_float_layout.currentData()
+        self.store.settings["layout"] = "single" if mode == "single" else "dual"
+        if mode != "single":
+            self.store.settings["dual_mode"] = mode
+        self.store.touch()
+
+    def _toggle_animation(self, key, on):
+        if not self._loading:
+            self.store.set_setting(key, on, notify=False)
+
+    def _toggle_plugin(self, on):
+        if not self._loading:
+            self.store.set_setting("remind_classisland", on, notify=False)
+
+    def _open_onboard(self):
+        from .onboard import OnboardWizard
+        if OnboardWizard(self.store, self).exec():
+            self.refresh_all()
+
+    def _change_scope(self, _index):
+        if self._loading:
+            return
+        self.store.set_display_scope(self.cb_scope.currentData())
+        self.refresh_settings()
+        self.data_changed.emit()
+
+    def _toggle_float_lock(self, on: bool):
+        if self._loading:
+            return
+        self.store.set_float_switch_locked(on)
+        self.data_changed.emit()
+
+    def _toggle_click_through(self, on: bool):
+        if self._loading:
+            return
+        self.lock_changed.emit(bool(on))
+
+    # ---------------------------------------------------------------- 本机提醒
+    def _refresh_remind_hint(self):
+        from .remind import parse_times
+        times = parse_times(str(self.store.settings.get("remind_times") or ""))
+        if not self.store.settings.get("remind_native"):
+            self.lb_remind_hint.setText("本机提醒已关闭；开启后到点会弹托盘气泡。")
+            return
+        if not times:
+            self.lb_remind_hint.setText("还没填提醒时间，填了才会提醒。")
+            return
+        silent = str(self.store.settings.get("remind_silent") or "").strip()
+        text = "每天提醒时间：" + "、".join(times)
+        if silent:
+            text += f"；静音时段 {silent} 内不提醒"
+        if self.store.settings.get("remind_skip_weekend", True):
+            text += "；周末不提醒"
+        self.lb_remind_hint.setText(text + "。")
+
+    def _toggle_remind(self, on: bool):
+        if self._loading:
+            return
+        self.store.set_setting("remind_native", bool(on), notify=False)
+        self._refresh_remind_hint()
+        self.remind_changed.emit()
+
+    def _toggle_remind_weekend(self, on: bool):
+        if self._loading:
+            return
+        self.store.set_setting("remind_skip_weekend", bool(on), notify=False)
+        self._refresh_remind_hint()
+        self.remind_changed.emit()
+
+    def _save_remind_times(self):
+        if self._loading:
+            return
+        from .remind import parse_times
+        raw = self.ed_remind_times.text().strip()
+        old = str(self.store.settings.get("remind_times") or "")
+        if any(not parse_times(part) for part in re.split(r"[\s、，,；;/|]+", raw) if part):
+            self.ed_remind_times.setText(old)
+            QMessageBox.warning(self, "时间格式不对", "请按 07:40 填写，多个时间用逗号分隔。")
+            return
+        times = parse_times(raw)
+        text = "、".join(times)
+        if text != raw.strip():
+            self.ed_remind_times.setText(text)
+        if text == old:
+            return
+        self.store.set_setting("remind_times", text, notify=False)
+        self._refresh_remind_hint()
+        self.remind_changed.emit()
+
+    def _save_remind_silent(self):
+        if self._loading:
+            return
+        raw = self.ed_remind_silent.text().strip()
+        if raw:
+            try:
+                a, b = raw.replace("：", ":").replace("—", "-").split("-", 1)
+                start, end = (_dt.time.fromisoformat(value.strip()) for value in (a, b))
+                if start.tzinfo or end.tzinfo or start == end:
+                    raise ValueError
+                raw = f"{start:%H:%M}-{end:%H:%M}"
+                self.ed_remind_silent.setText(raw)
+            except Exception:
+                self.ed_remind_silent.setText(self.store.settings.get("remind_silent") or "")
+                QMessageBox.warning(self, "静音时段格式不对",
+                                    "请填 12:00-13:30 这样的时间段，留空表示不静音。")
+                return
+        if raw == str(self.store.settings.get("remind_silent") or ""):
+            return
+        self.store.set_setting("remind_silent", raw, notify=False)
+        self._refresh_remind_hint()
+        self.remind_changed.emit()
+
+    # ---------------------------------------------------------------- 版本更新
+    def _toggle_update_check(self, on: bool):
+        if self._loading:
+            return
+        self.store.set_setting("update_check", bool(on), notify=False)
+        self.ck_auto_update.setEnabled(on)
+
+    def _toggle_update_auto(self, on):
+        if not self._loading:
+            self.store.set_setting("update_auto", on, notify=False)
+
+    def _check_update_now(self):
+        from .update_dialog import ReleaseCheck
+        self.btn_update.setEnabled(False)
+        self.lb_update.setText("正在检查…")
+        ReleaseCheck(self, self._update_result)
+
+    def _update_result(self, has_new, info):
+        from .update_dialog import UpdateDialog
+        self.btn_update.setEnabled(True)
+        self._update_info = info
+        if info is None:
+            self.lb_update.setText("暂时查不到新版本信息，请检查网络或稍后再试。")
+            self.btn_open_release.setEnabled(True)
+            return
+        self.btn_open_release.setEnabled(True)
+        if has_new:
+            self.lb_update.setText(
+                f"发现新版本 {info['version']}（当前 {__version__}）。")
+            dlg = UpdateDialog(info, self)
+            dlg.exec()
+        else:
+            self.lb_update.setText(f"已是最新版本（{__version__}）。")
+
+    def _open_release_page(self):
+        import webbrowser
+        info = getattr(self, "_update_info", None)
+        url = info.get("url") if info else f"https://github.com/{update.REPO}/releases"
+        try:
+            webbrowser.open(url)
+        except Exception:
+            QMessageBox.information(self, "打开发布页", url)
+
+    def _revert_lock_checkbox(self, on: bool):
+        self.ck_lock_admin.blockSignals(True)
+        self.ck_lock_admin.setChecked(not on)
+        self.ck_lock_admin.blockSignals(False)
+
+    def _toggle_lock_admin(self, on: bool):
+        if self._loading:
+            return
+        if on:
+            if not self.store.password_set and not change_password(self, self.store):
+                self._revert_lock_checkbox(on)
+                return
+            if not self.store.set_security_enabled(True):
+                QMessageBox.warning(self, "设置失败", "启用管理密码失败，请重试。")
+                self._revert_lock_checkbox(on)
+                return
+        else:
+            if self.store.security_enabled:
+                pwd = ask_password(self, self.store, "关闭管理密码", "请输入当前密码")
+                if pwd is None:
+                    self._revert_lock_checkbox(on)
+                    return
+                if not self.store.set_security_enabled(False, pwd):
+                    QMessageBox.warning(self, "关闭失败", "密码不正确，管理密码仍然开启。")
+                    self._revert_lock_checkbox(on)
+                    return
+        self.refresh_settings()
+        self._notify()
+
+    def _change_admin_password(self):
+        if not change_password(self, self.store):
+            return
+        if self.ck_lock_admin.isChecked():
+            self.store.set_security_enabled(True)
+        self.refresh_settings()
+        self._notify()
+
+    # ---------------------------------------------------------------- 手势密码
+    def _toggle_gesture(self, on: bool):
+        if self._loading:
+            return
+        if on:
+            self._set_gesture()
+            return
+        change_password(self, self.store)
+        self.refresh_settings()
+        self._notify()
+
+    def _set_gesture(self):
+        from .gesture import set_gesture
+        if self.store.security_enabled and ask_password(
+            self, self.store, "切换手势密码", "请先验证当前密码或手势",
+        ) is None:
+            self.refresh_settings()
+            return
+        if not set_gesture(self, self.store):
+            # 用户取消或两次不一致：把开关拨回真实状态
+            self.refresh_settings()
+            return
+        self.store.set_security_enabled(True)
+        self.refresh_settings()
+        self._notify()
+
+    # ---------------------------------------------------------------- AI 助手
+    def _refresh_ai_state(self):
+        s = self.store.settings
+        prov = str(s.get("ai_provider") or "openai")
+        ep = str(s.get("ai_endpoint") or "").strip()
+        md = str(s.get("ai_model") or "").strip()
+        key = str(s.get("ai_key") or "").strip()
+        local = prov == "ollama"
+        self.key_label.setVisible(not local)
+        self.ed_ai_key.setVisible(not local)
+        self.btn_models.setVisible(local)
+        self.ck_search.setVisible(local)
+        self.ck_search.setChecked(bool(s.get("ai_search", False)))
+        self.ed_ai_endpoint.setPlaceholderText("http://127.0.0.1:11434" if local else "https://api.example.com/v1")
+        self.ed_ai_model.setPlaceholderText("Ollama 模型名" if local else "API 模型名")
+        self.btn_ai_test.setEnabled(bool(s.get("ai_enabled")))
+        if not s.get("ai_enabled"):
+            self.lb_ai_state.setText("小值已关闭。")
+            return
+        if prov == "ollama":
+            if not md:
+                self.lb_ai_state.setText("尚未选择本地模型。")
+            else:
+                self.lb_ai_state.setText("搜索时仅向必应提交问题。" if s.get("ai_search")
+                                         else "本地问答，联网搜索已关闭。")
+            return
+        if not ep or not md:
+            self.lb_ai_state.setText("在线模式：接口地址和模型名都要填才能用。"
+                                     "例如地址 https://api.deepseek.com/v1、模型 deepseek-chat。")
+        elif not key:
+            self.lb_ai_state.setText("在线模式：还差 API Key，填好才能问问题。")
+        else:
+            self.lb_ai_state.setText(f"在线模式：{md}，已填 Key。")
+
+    def _toggle_ai(self, on: bool):
+        if self._loading:
+            return
+        self.store.set_setting("ai_enabled", bool(on), notify=False)
+        self._refresh_ai_state()
+
+    def _change_ai_provider(self, _idx: int):
+        if self._loading:
+            return
+        val = self.cb_ai_provider.currentData() or "openai"
+        settings = self.store.settings
+        old = "local" if settings.get("ai_provider") == "ollama" else "online"
+        new = "local" if val == "ollama" else "online"
+        for field, edit in (("endpoint", self.ed_ai_endpoint), ("model", self.ed_ai_model)):
+            settings[f"ai_{old}_{field}"] = edit.text().strip()
+            value = str(settings.get(f"ai_{new}_{field}") or "")
+            settings[f"ai_{field}"] = value
+            edit.setText(value)
+        settings["ai_provider"] = val
+        self.store.save()
+        self._refresh_ai_state()
+
+    def _toggle_search(self, on):
+        if not self._loading:
+            self.store.set_setting("ai_search", bool(on), notify=False)
+            self._refresh_ai_state()
+
+    def _models(self):
+        from .model_dialog import ModelDialog
+        self._save_ai_fields()
+        dlg = ModelDialog(self.ed_ai_endpoint.text(), self)
+        if dlg.exec() and dlg.selected:
+            self.ed_ai_model.setText(dlg.selected)
+            self._save_ai_fields()
+        dlg.deleteLater()
+
+    def _save_ai_fields(self):
+        if self._loading:
+            return
+        changed = False
+        for key, ed in (("ai_endpoint", self.ed_ai_endpoint),
+                        ("ai_model", self.ed_ai_model),
+                        ("ai_key", self.ed_ai_key)):
+            val = ed.text().strip()
+            if str(self.store.settings.get(key) or "") != val:
+                self.store.settings[key] = val
+                changed = True
+        if changed:
+            self.store.save()
+        self._refresh_ai_state()
+
+    def _open_ai_preview(self):
+        from .ai_assistant import AssistantDialog
+        self._save_ai_fields()
+        dlg = AssistantDialog(self.store, self)
+        dlg.exec()
+        dlg.deleteLater()
+
+    # ---------------------------------------------------------------- 快速配置
+    def _open_quick_config(self):
+        from .quickconfig import QuickConfigDialog
+        dlg = QuickConfigDialog(self.store, self)
+        dlg.exec()
+        if dlg.changed:
+            self.refresh_all()
+            self.data_changed.emit()
+            self.reset_float.emit()
+
+    def _change_group_mode(self, _idx):
+        if self._loading:
+            return
+        mode = self.cb_group_mode.currentData()
+        if mode not in ("shared", "separate"):
+            return
+        self.store.set_group_mode(mode)
+        self.refresh_settings()
+        self.data_changed.emit()
+
+    def _change_cleaning_direction(self, _idx):
+        if self._loading:
+            return
+        direction = self.cb_cleaning_direction.currentData()
+        if direction not in ("forward", "reverse"):
+            return
+        self.store.set_cleaning_direction(direction)
+        self.data_changed.emit()
+
+    def _choose_background(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择悬浮窗背景", os.path.expanduser("~"), "PNG 图片 (*.png)")
+        if not path:
+            return
+        pm = QPixmap(path)
+        if pm.isNull():
+            QMessageBox.warning(self, "图片无效", "这个文件不是可用的 PNG 图片。")
+            return
+        dest = os.path.join(app_dir(), "background.png")
+        try:
+            if os.path.abspath(path) != os.path.abspath(dest):
+                import shutil
+                shutil.copyfile(path, dest)
+        except Exception as e:
+            QMessageBox.warning(self, "设置失败", f"复制图片失败：\n{e}")
+            return
+        self.store.set_setting("background_image", "background.png")
+        self.refresh_settings()
+
+    def _clear_background(self):
+        self.store.set_setting("background_image", "")
+        try:
+            os.remove(os.path.join(app_dir(), "background.png"))
+        except Exception:
+            pass
+        self.refresh_settings()
+
+    def _toggle_top(self, on: bool):
+        if self._loading:
+            return
+        self.store.set_setting("always_on_top", on)
+
+    def _toggle_members(self, on: bool):
+        if self._loading:
+            return
+        self.store.set_setting("show_members", on)
+
+    def _change_opacity(self, v: int):
+        self.lb_opacity.setText(f"{v}%")
+        if self._loading:
+            return
+        self.store.set_setting("opacity", v / 100.0)
+
+    def _toggle_autostart(self, on: bool):
+        if self._loading:
+            return
+        if not autostart.set_enabled(on):
+            QMessageBox.warning(self, "设置失败", "写入开机启动项失败，请手动创建快捷方式。")
+            self.ck_auto.blockSignals(True)
+            self.ck_auto.setChecked(not on)
+            self.ck_auto.blockSignals(False)
+            return
+        self.store.set_setting("autostart", on, notify=False)
+        self._notify()
+
+    def _reset_float_pos(self):
+        self.store.set_setting("geometry", None, notify=False)
+        self.reset_float.emit()
+
+    # ---------------------------------------------------------------- ClassIsland 测试
+    def _send_plugin_test(self):
+        path = os.path.join(app_dir(), "classisland_test.json")
+        payload = {
+            "id": uuid.uuid4().hex,
+            "at": _dt.datetime.now().isoformat(timespec="seconds"),
+        }
+        try:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+            os.replace(tmp, path)
+        except Exception as e:
+            QMessageBox.warning(self, "发送失败", f"写入测试请求失败：\n{e}")
+            return
+        self.lb_plugin_test.setText(
+            "测试请求已发送。请在 5 秒内查看 ClassIsland 的测试提醒；"
+            "如果没有反应，请确认插件已安装，并在 ClassIsland 提醒设置里启用了对应的提醒渠道。")
+
+    # ---------------------------------------------------------------- 导入 / 导出
+    def _export_data(self):
+        default_name = f"值日数据_{today_iso()}.json"
+        desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+        start = os.path.join(desktop, default_name) if os.path.isdir(desktop) \
+            else os.path.join(app_dir(), default_name)
+        path, _ = QFileDialog.getSaveFileName(self, "导出值日数据", start,
+                                              "JSON 数据文件 (*.json)")
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        ok, msg = self.store.export_to(path)
+        if ok:
+            prompt(
+                self, "导出成功",
+                f"数据已保存到：\n{msg}\n\n把这个文件拷到别的电脑，用「导入数据」就能还原。")
+        else:
+            prompt(self, "导出失败", f"写入文件失败：\n{msg}")
+
+    def _import_data(self):
+        path, _ = QFileDialog.getOpenFileName(self, "选择要导入的数据文件",
+                                              app_dir(), "JSON 数据文件 (*.json)")
+        if not path:
+            return
+        r = prompt(self, "确认导入值日数据",
+                   f"所选文件：{os.path.basename(path)}\n\n"
+                   "导入将替换现有小组、清洁区、当前排班和设置。"
+                   "原有自定义名单会备份到数据目录。\n\n"
+                   "管理密码和 AI 配置将保留。", "roster")
+        if r != TransferDialog.REPLACE:
+            return
+
+        ok, msg = self.store.import_from(path)
+        if not ok:
+            prompt(self, "导入失败", msg)
+            return
+
+        self.refresh_all()
+        self.data_changed.emit()
+        self.reset_float.emit()
+        prompt(self, "导入成功", msg + "\n悬浮窗已按新数据刷新。")
+
+    def refresh_all(self):
+        """数据整体替换后刷新所有页面"""
+        for fn in (self.refresh_today, self.refresh_groups, self.refresh_areas,
+                   self.refresh_preview, self.refresh_history, self.refresh_settings):
+            fn()

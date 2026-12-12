@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CreateCipx>true</CreateCipx>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>DutyIsland.V2.Plugin</AssemblyName>
+    <RootNamespace>DutyIsland.Plugin</RootNamespace>
+    <Version>1.0.1</Version>
+    <ClassIslandPluginSdkVersion>2.0.4</ClassIslandPluginSdkVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClassIsland.PluginSdk" Version="$(ClassIslandPluginSdkVersion)">
+      <ExcludeAssets>runtime; native</ExcludeAssets>
+    </PackageReference>
+    <PackageReference Include="Avalonia" Version="11.3.13">
+      <ExcludeAssets>runtime; native</ExcludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="manifest.yml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <Compile Include="../../classisland-plugin/Plugin.cs" Link="Plugin.cs" />
+    <Compile Include="../../classisland-plugin/Models/DutyPluginSettings.cs" Link="Models/DutyPluginSettings.cs" />
+    <None Include="../app2/assets/logo.png" Link="icon.png" TargetPath="icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+</Project>

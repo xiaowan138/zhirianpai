@@ -1,0 +1,8 @@
+id: xiaowan.zhirianpai.dutyreminder.v2
+name: 值日提醒 V2
+description: 读取「值日安排 V2」的数据，在多个固定时间提醒教室/清洁区值日。只做提醒，不需要添加组件；插件独立运行，关闭插件不会影响「值日安排」软件版。
+entranceAssembly: "DutyIsland.V2.Plugin.dll"
+url: https://github.com/xiaowan138/zhirianpai
+apiVersion: 2.0.4.0
+version: 1.0.1.0
+author: xiaowan138
