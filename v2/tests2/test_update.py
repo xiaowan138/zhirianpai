@@ -46,11 +46,11 @@ for invalid in (dict(info, tag_name="v1.6.2"), dict(info, draft=True), dict(info
 
 with tempfile.TemporaryDirectory() as work:
     dest = Path(work) / name
-    with patch.object(update.urllib.request, "urlopen", return_value=FakeResponse(binary)):
+    with patch.object(update, "_open_asset", return_value=FakeResponse(binary)):
         assert update.download(selected, dest)[0]
     assert dest.read_bytes() == binary
     dest.unlink()
-    with patch.object(update.urllib.request, "urlopen", return_value=FakeResponse(b"!" * len(binary))):
+    with patch.object(update, "_open_asset", return_value=FakeResponse(b"!" * len(binary))):
         assert not update.download(selected, dest)[0]
     assert list(Path(work).iterdir()) == []
 

@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, APPDATA=tmp, L
         window.setAttribute(Qt.WA_DontShowOnScreen)
         window.show()
     admin.tabs.setCurrentIndex(5)
-    admin.section.activated.emit(1)
+    admin.section.button(1).click()
     for field in admin.float_fields.values():
         field.setChecked(False)
     admin.ck_members.setChecked(False)

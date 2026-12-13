@@ -66,9 +66,11 @@ class UpdateDialog(QDialog):
 
     progress = Signal(int, int)     # 已下载, 总大小（跨线程用信号）
     downloaded = Signal(bool, str)  # 成功与否, 路径或错误信息
+    source_changed = Signal(str)
 
-    def __init__(self, info: Dict, parent=None) -> None:
+    def __init__(self, info: Dict, parent=None, *, mirrors=True) -> None:
         super().__init__(parent)
+        self.mirrors = mirrors
         self.info = info
         self.setWindowTitle("发现新版本")
         self.setStyleSheet(QSS)
@@ -99,6 +101,11 @@ class UpdateDialog(QDialog):
         self.lb_state.setObjectName("hint")
         self.lb_state.setWordWrap(True)
         lay.addWidget(self.lb_state)
+        self.route = QLabel("")
+        self.route.setObjectName("hint")
+        self.route.hide()
+        self.source_changed.connect(self.route.setText)
+        lay.addWidget(self.route)
 
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
@@ -153,11 +160,21 @@ class UpdateDialog(QDialog):
         self.btn_later.setText("取消下载")
         self.bar.setValue(0)
         self.bar.setVisible(True)
-        self.lb_state.setText(f"正在下载 {asset['name']}…")
-        dest = upd.staging_dir() / asset["name"]
+        self.lb_state.setText("正在比较 GitHub 和镜像的响应时间…" if self.mirrors else "正在连接 GitHub…")
+        self.route.clear()
+        self.route.show()
+        try:
+            dest = upd.staging_dir() / asset["name"]
+        except OSError as exc:
+            self._on_done(False, f"无法创建下载目录：{exc}")
+            return
 
         def work():
-            ok, msg = upd.download(asset, dest, self.progress.emit, self._cancel)
+            try:
+                ok, msg = upd.download(asset, dest, self.progress.emit, self._cancel,
+                                       mirrors=self.mirrors, on_source=self.source_changed.emit)
+            except Exception as exc:
+                ok, msg = False, f"下载未完成：{exc}"
             if not ok:
                 try:
                     dest.parent.rmdir()
@@ -175,6 +192,8 @@ class UpdateDialog(QDialog):
             super().reject()
 
     def _on_progress(self, got: int, total: int) -> None:
+        if self._cancel.is_set():
+            return
         self.bar.setValue(int(got * 100 / total))
         self.lb_state.setText(f"正在下载 {human_size(got)} / {human_size(total)}")
 

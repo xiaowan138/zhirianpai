@@ -9,17 +9,18 @@ import re
 import uuid
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPixmap
+from PySide6.QtCore import Qt, QTimer, Signal, QRectF
+from PySide6.QtGui import QColor, QGuiApplication, QPixmap, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSlider,
     QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-    QDialog, QPlainTextEdit, QSpinBox,
+    QDialog, QPlainTextEdit, QSpinBox, QButtonGroup,
 )
 
 from . import autostart
 from . import update
+from . import theme
 from . import __version__
 from .data import (Store, app_dir, data_path, elapsed_since, parse_datetime,
                    split_members, today_iso)
@@ -30,6 +31,17 @@ from .touch import enable_touch_scroll
 
 QSS = f"""
 #adminRoot, QDialog#bulk {{ background: #18212c; }}
+QWidget#settingsPage {{background: #1c2936; border-radius: 6px;}}
+QPushButton#category {{padding: 4px 2px; border: none; border-radius: 3px;
+    background: transparent; color: #c2ced9; min-height: 34px;}}
+QPushButton#category:hover {{background: #2b4053;}}
+QPushButton#category:checked {{background: #30485e; border-bottom: 3px solid #98d5ee;
+    color: white; font-weight: 600;}}
+QPushButton#category:focus {{border: 1px solid #98d5ee;}}
+QWidget#settingsPage QLabel#sec {{font-size: 16px; color: #e5f3ff;}}
+QWidget#settingsPage QLabel#hint {{color: #b3c5d6;}}
+QWidget#settingsPage QCheckBox {{min-height: 36px;}}
+QWidget#settingsPage QComboBox:disabled {{color: #8192a6;}}
 QLabel {{ color: {C['text']}; background: transparent; }}
 QLabel#hint {{ color: {C['sub']}; font-size: 13px; }}
 QLabel#h1 {{ font-size: 20px; font-weight: 700; color: {C['text']}; }}
@@ -146,6 +158,39 @@ QFrame#row {{
     border-radius: 5px;
 }}
 """
+
+
+class SkinSample(QPushButton):
+    """Draw the same paper, chalk and glass surfaces used on the desktop."""
+    def __init__(self, skin):
+        super().__init__()
+        self.skin = skin
+        self.setAccessibleName(skin.name)
+        self.setToolTip(skin.name)
+        self.setCheckable(True)
+        self.setMinimumSize(110, 89)
+        self.setStyleSheet("min-height: 89px; padding: 0; border: none;")
+        self.setCursor(Qt.PointingHandCursor)
+
+    def paintEvent(self, event):
+        s = self.skin
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            box = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+            theme.paint_panel(painter, box, s)
+            painter.setFont(theme.font(s.title_font, 10, True))
+            painter.setPen(QColor(s.text))
+            painter.drawText(box.adjusted(10, 4, -5, -42), Qt.AlignVCenter | Qt.AlignLeft, s.name)
+            card = box.adjusted(8, 35, -8, -8)
+            theme.paint_card(painter, card, s)
+            painter.setPen(QColor(s.text))
+            painter.setFont(theme.font(s.name_font, 11, True))
+            painter.drawText(card, Qt.AlignCenter, "今日值日")
+            if self.isChecked() or self.hasFocus() or self.underMouse():
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(QPen(QColor("#a0e2ff" if self.isChecked() else "#69879f"),
+                                    3 if self.isChecked() else 1))
+                painter.drawRoundedRect(box.adjusted(-2, -2, 2, 2), 6, 6)
 
 
 class SideNav(QWidget):
@@ -404,11 +449,11 @@ class AdminWindow(QWidget):
             w = min(760, max(420, avail.width() - 40))
             h = min(620, max(340, avail.height() - 70))
             self.resize(w, h)
-            self.setMinimumSize(min(420, w), min(340, h))
+            self.setMinimumSize(min(640, w), min(340, h))
             self.move(avail.center() - self.rect().center())
         else:
             self.resize(760, 620)
-            self.setMinimumSize(420, 340)
+            self.setMinimumSize(640, 340)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
@@ -1023,19 +1068,17 @@ class AdminWindow(QWidget):
     # ================================================================ 设置
     def _page_settings(self) -> QWidget:
         page = QWidget()
+        page.setObjectName("settingsPage")
         outer = QVBoxLayout(page)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(10, 10, 10, 6)
+        outer.setSpacing(6)
 
-        scroll = QScrollArea()
-        self.section = QComboBox()
-        self.section.setAccessibleName("设置分区")
-        self.section.setMinimumHeight(40)
-        outer.addWidget(self.section)
-        scroll.setWidgetResizable(True)
-        host = QWidget()
-        lay = QVBoxLayout(host)
-        lay.setContentsMargins(16, 16, 16, 16)
-        lay.setSpacing(14)
+        self.section = QButtonGroup(page)
+        self.settings_stack = QStackedWidget()
+        nav = QHBoxLayout()
+        nav.setSpacing(2)
+        outer.addLayout(nav)
+        outer.addWidget(self.settings_stack, 1)
 
         # 小组模式与方向
         p = self._panel()
@@ -1070,8 +1113,6 @@ class AdminWindow(QWidget):
         self.lb_group_mode_hint.setObjectName("hint")
         self.lb_group_mode_hint.setWordWrap(True)
         v.addWidget(self.lb_group_mode_hint)
-
-        lay.addWidget(p)
 
         # 悬浮窗
         p2 = self._panel()
@@ -1164,12 +1205,13 @@ class AdminWindow(QWidget):
         self.sl_opacity = QSlider(Qt.Horizontal)
         self.sl_opacity.setRange(30, 100)
         self.sl_opacity.setMinimumHeight(32)
+        self.sl_opacity.setTracking(False)
+        self.sl_opacity.sliderMoved.connect(lambda value: self.lb_opacity.setText(f"{value}%"))
         self.sl_opacity.valueChanged.connect(self._change_opacity)
         orow.addWidget(self.sl_opacity, 1)
         self.lb_opacity = QLabel("65%")
         self.lb_opacity.setMinimumWidth(48)
         orow.addWidget(self.lb_opacity)
-        v2.addLayout(orow)
 
         brow = QHBoxLayout()
         b1 = QPushButton("把悬浮窗移回屏幕右上角")
@@ -1177,16 +1219,27 @@ class AdminWindow(QWidget):
         brow.addWidget(b1)
         brow.addStretch(1)
         v2.addLayout(brow)
-        lay.addWidget(p2)
 
         # 悬浮窗背景
         pbg = self._panel()
         vbg = QVBoxLayout(pbg)
         vbg.setContentsMargins(16, 14, 16, 14)
         vbg.setSpacing(10)
-        tbg = QLabel("悬浮窗背景")
+        tbg = QLabel("悬浮窗外观")
         tbg.setObjectName("sec")
         vbg.addWidget(tbg)
+        self.skin_group = QButtonGroup(page)
+        self.skin_buttons = {}
+        self.skin_grid = QGridLayout()
+        self.skin_grid.setSpacing(5)
+        for i, key in enumerate(theme.SKIN_ORDER):
+            sample = SkinSample(theme.get(key))
+            self.skin_buttons[key] = sample
+            self.skin_group.addButton(sample)
+            self.skin_grid.addWidget(sample, i // 3, i % 3)
+            sample.clicked.connect(lambda checked=False, k=key: self._select_skin(k))
+        vbg.addLayout(self.skin_grid)
+        vbg.addLayout(orow)
         self.lb_background = QLabel("默认背景（蓝灰玻璃）")
         self.lb_background.setObjectName("hint")
         self.lb_background.setWordWrap(True)
@@ -1196,18 +1249,17 @@ class AdminWindow(QWidget):
         self.btn_bg_choose = QPushButton("选择本地 PNG…")
         self.btn_bg_choose.setMinimumHeight(40)
         self.btn_bg_choose.clicked.connect(self._choose_background)
-        self.btn_bg_clear = QPushButton("恢复默认背景")
+        self.btn_bg_clear = QPushButton("移除图片")
         self.btn_bg_clear.setMinimumHeight(40)
         self.btn_bg_clear.clicked.connect(self._clear_background)
         bgrow.addWidget(self.btn_bg_choose)
         bgrow.addWidget(self.btn_bg_clear)
         bgrow.addStretch(1)
         vbg.addLayout(bgrow)
-        lb_bg_hint = QLabel("选择本地 PNG 后会复制到程序数据目录；会自动铺满并加一层深色遮罩，保证文字可读。")
+        lb_bg_hint = QLabel("选择外观即时生效。自定义背景会叠加所选主题的底色。")
         lb_bg_hint.setObjectName("hint")
         lb_bg_hint.setWordWrap(True)
         vbg.addWidget(lb_bg_hint)
-        lay.addWidget(pbg)
 
         # 开机自启
         p3 = self._panel()
@@ -1231,10 +1283,9 @@ class AdminWindow(QWidget):
         ):
             box = QCheckBox(label)
             box.setMinimumHeight(34)
-            box.toggled.connect(lambda on, name=key: self._toggle_animation(name, on))
+            box.toggled.connect(lambda on, name=key: self._toggle_preference(name, on))
             self.animation_boxes[key] = box
             v3.addWidget(box)
-        lay.addWidget(p3)
 
         # 安全
         psec = self._panel()
@@ -1272,12 +1323,11 @@ class AdminWindow(QWidget):
         self.btn_quick = QPushButton("快速配置 / 一键导入配置…")
         self.btn_quick.setMinimumHeight(40)
         self.btn_quick.clicked.connect(self._open_quick_config)
-        vsec.addWidget(self.btn_quick)
+        v.addWidget(self.btn_quick)
         wizard = QPushButton("打开新手配置向导…")
         wizard.setMinimumHeight(40)
         wizard.clicked.connect(self._open_onboard)
-        vsec.addWidget(wizard)
-        lay.addWidget(psec)
+        v.addWidget(wizard)
 
         # ClassIsland 插件测试
         pci = self._panel()
@@ -1293,7 +1343,7 @@ class AdminWindow(QWidget):
         lb_ci.setObjectName("hint")
         lb_ci.setWordWrap(True)
         vci.addWidget(lb_ci)
-        self.ck_plugin = QCheckBox("启用 V2 的 ClassIsland 定时提醒")
+        self.ck_plugin = QCheckBox("ClassIsland 定时提醒")
         self.ck_plugin.setMinimumHeight(34)
         self.ck_plugin.toggled.connect(self._toggle_plugin)
         vci.addWidget(self.ck_plugin)
@@ -1305,7 +1355,6 @@ class AdminWindow(QWidget):
         self.lb_plugin_test.setObjectName("hint")
         self.lb_plugin_test.setWordWrap(True)
         vci.addWidget(self.lb_plugin_test)
-        lay.addWidget(pci)
 
         # 本机提醒
         pr = self._panel()
@@ -1348,7 +1397,6 @@ class AdminWindow(QWidget):
         self.lb_remind_hint.setObjectName("hint")
         self.lb_remind_hint.setWordWrap(True)
         vr.addWidget(self.lb_remind_hint)
-        lay.addWidget(pr)
 
         # AI 助手
         pai = self._panel()
@@ -1425,7 +1473,6 @@ class AdminWindow(QWidget):
         self.lb_ai_state.setObjectName("hint")
         self.lb_ai_state.setWordWrap(True)
         vai.addWidget(self.lb_ai_state)
-        lay.addWidget(pai)
 
         # 更新
         pu = self._panel()
@@ -1435,12 +1482,22 @@ class AdminWindow(QWidget):
         tu = QLabel("版本更新")
         tu.setObjectName("sec")
         vu.addWidget(tu)
-        self.ck_update = QCheckBox("自动检查 GitHub 更新（启动后及每 6 小时）")
+        self.ck_update = QCheckBox("启动时及每 6 小时检查更新")
         self.ck_update.toggled.connect(self._toggle_update_check)
         vu.addWidget(self.ck_update)
         self.ck_auto_update = QCheckBox("发现新版时自动下载并重启安装")
         self.ck_auto_update.toggled.connect(self._toggle_update_auto)
         vu.addWidget(self.ck_auto_update)
+        self.ck_mirrors = QCheckBox("下载更新时自动选择延迟最低的线路")
+        self.ck_mirrors.toggled.connect(lambda on: self._toggle_preference("update_mirrors", on))
+        vu.addWidget(self.ck_mirrors)
+        from .update import MIRRORS
+        mirror_hint = QLabel(f"对比 GitHub 和 {len(MIRRORS)} 条镜像线路，持续过慢或失败时自动换线。关闭后只用 GitHub。"
+                             "所有安装包均按 GitHub 官方 SHA-256 校验。")
+        mirror_hint.setToolTip("GitHub\n" + "\n".join(MIRRORS))
+        mirror_hint.setObjectName("hint")
+        mirror_hint.setWordWrap(True)
+        vu.addWidget(mirror_hint)
         urow = QHBoxLayout()
         urow.setSpacing(8)
         self.btn_update = QPushButton("立即检查更新")
@@ -1458,7 +1515,6 @@ class AdminWindow(QWidget):
         self.lb_update.setObjectName("hint")
         self.lb_update.setWordWrap(True)
         vu.addWidget(self.lb_update)
-        lay.addWidget(pu)
 
         # 数据
         p5 = self._panel()
@@ -1498,25 +1554,42 @@ class AdminWindow(QWidget):
         drow2.addWidget(bo)
         drow2.addStretch(1)
         v5.addLayout(drow2)
-        lay.addWidget(p5)
-
-        sections = [("小组与轮换", p), ("悬浮窗", p2), ("背景", pbg), ("启动与动画", p3),
-                    ("密码与快速配置", psec), ("ClassIsland", pci), ("本机提醒", pr),
-                    ("AI 助手", pai), ("版本更新", pu), ("数据", p5)]
-        self.section.addItems([name for name, _ in sections])
-        self.section.activated.connect(
-            lambda i: scroll.verticalScrollBar().setValue(sections[i][1].y() - 8))
-        def sync_section(value):
-            index = max((i for i, (_, panel) in enumerate(sections) if panel.y() <= value + 12), default=0)
-            if value == scroll.verticalScrollBar().maximum() and value:
-                index = len(sections) - 1
-            self.section.setCurrentIndex(index)
-        scroll.verticalScrollBar().valueChanged.connect(sync_section)
-        lay.addStretch(1)
-        scroll.setWidget(host)
-        enable_touch_scroll(scroll)
-        outer.addWidget(scroll)
+        sections = [("排班", (p, p5)), ("悬浮窗", (p2,)), ("外观", (pbg,)),
+                    ("提醒", (pr, pci)), ("助手", (pai,)), ("系统", (pu, p3, psec))]
+        for index, (name, panels) in enumerate(sections):
+            button = QPushButton(name)
+            button.setObjectName("category")
+            button.setCheckable(True)
+            button.setChecked(index == 0)
+            self.section.addButton(button, index)
+            nav.addWidget(button, 1)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            host = QWidget()
+            content = QVBoxLayout(host)
+            content.setContentsMargins(0, 0, 5, 8)
+            content.setSpacing(12)
+            for panel in panels:
+                content.addWidget(panel)
+            content.addStretch(1)
+            scroll.setWidget(host)
+            enable_touch_scroll(scroll)
+            self.settings_stack.addWidget(scroll)
+        self.section.idClicked.connect(self.settings_stack.setCurrentIndex)
         return page
+
+    def _select_skin(self, key):
+        if not self._loading:
+            self.store.set_setting("skin", key)
+            self._skin_status()
+
+    def _skin_status(self):
+        skin = theme.get(self.store.settings.get("skin"))
+        self.skin_buttons[skin.key].setChecked(True)
+        has_image = bool(self.store.settings.get("background_image")) and os.path.isfile(
+            os.path.join(app_dir(), "background.png"))
+        self.lb_background.setText(f"当前外观  {skin.name}" + ("  ·  已使用自定义背景" if has_image else ""))
+        self.btn_bg_clear.setEnabled(has_image)
 
     def refresh_settings(self):
         self._loading = True
@@ -1553,13 +1626,7 @@ class AdminWindow(QWidget):
             else:
                 self.lb_security.setText("尚未设置密码。")
             self.btn_password.setText("修改管理密码" if self.store.password_set else "设置管理密码")
-            bg = str(s.get("background_image") or "")
-            if bg and os.path.exists(os.path.join(app_dir(), bg)):
-                self.lb_background.setText("当前：" + bg)
-                self.btn_bg_clear.setEnabled(True)
-            else:
-                self.lb_background.setText("默认背景（蓝灰玻璃）")
-                self.btn_bg_clear.setEnabled(False)
+            self._skin_status()
             self.ck_top.setChecked(bool(s.get("always_on_top", False)))
             self.ck_members.setChecked(bool(s.get("show_members", True)))
             for key, box in self.float_fields.items():
@@ -1575,10 +1642,14 @@ class AdminWindow(QWidget):
             self.sl_opacity.setValue(val)
             self.lb_opacity.setText(f"{val}%")
             self.ck_auto.setChecked(autostart.is_enabled())
-            self.lb_datapath.setText("数据文件：" + data_path())
+            path = data_path()
+            self.lb_datapath.setToolTip(path)
+            self.lb_datapath.setText("数据文件：" + self.lb_datapath.fontMetrics().elidedText(
+                path, Qt.ElideMiddle, 260))
             self.ck_update.setChecked(bool(s.get("update_check", True)))
             self.ck_auto_update.setChecked(bool(s.get("update_auto", False)))
             self.ck_auto_update.setEnabled(self.ck_update.isChecked())
+            self.ck_mirrors.setChecked(bool(s.get("update_mirrors", True)))
             self.ck_plugin.setChecked(bool(s.get("remind_classisland", False)))
             mode = s.get("dual_mode", "current_next") if s.get("layout") == "dual" else "single"
             self.cb_float_layout.setCurrentIndex(max(0, self.cb_float_layout.findData(mode)))
@@ -1608,7 +1679,7 @@ class AdminWindow(QWidget):
             self.store.settings["dual_mode"] = mode
         self.store.touch()
 
-    def _toggle_animation(self, key, on):
+    def _toggle_preference(self, key, on):
         if not self._loading:
             self.store.set_setting(key, on, notify=False)
 
@@ -1743,8 +1814,9 @@ class AdminWindow(QWidget):
         if has_new:
             self.lb_update.setText(
                 f"发现新版本 {info['version']}（当前 {__version__}）。")
-            dlg = UpdateDialog(info, self)
+            dlg = UpdateDialog(info, self, mirrors=self.store.settings.get("update_mirrors", True))
             dlg.exec()
+            dlg.deleteLater()
         else:
             self.lb_update.setText(f"已是最新版本（{__version__}）。")
 

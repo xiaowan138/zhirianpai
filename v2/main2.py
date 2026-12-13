@@ -228,7 +228,7 @@ def main() -> int:
                     "托盘图标在任务栏右下角。\n"
                     "如果没看到，点任务栏的「^」找一找，把它拖到外面就常驻了。\n"
                     f"锁定悬浮窗后：按 {hotkey.describe(hotkey.DEFAULT_HOTKEY)}、"
-                    "单击托盘图标，或点弹出的「立即解锁」都能解开。",
+                    "或单击托盘图标即可解锁。",
                     12_000)
         store.set_setting("tray_hint_done", True, notify=False)
         store.save()
@@ -284,8 +284,7 @@ def main() -> int:
     if store.settings.get("click_through", False):
         logging.info("启动时自动解除穿透锁定")
         store.set_setting("click_through", False, notify=False)
-        store.save()
-    fw.sync_click_through()
+        fw.sync_click_through()
     if not tray.isVisible():
         logging.warning("托盘图标不可用，请从开始菜单启动")
     elif not hot_ok:
@@ -324,11 +323,12 @@ def main() -> int:
                 return
             if QApplication.activeModalWidget() is not None:
                 return
-            dialog = UpdateDialog(info, fw)
+            dialog = UpdateDialog(info, fw, mirrors=store.settings.get("update_mirrors", True))
             if (store.settings.get("update_auto", False) and upd.pick_asset(info)
                     and getattr(sys, "frozen", False) and upd.can_upgrade(Path(sys.executable))):
                 QTimer.singleShot(0, dialog._start)
             dialog.exec()
+            dialog.deleteLater()
 
         ReleaseCheck(app, ready)
 

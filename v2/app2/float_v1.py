@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from .data import Store, app_dir, split_members
+from . import theme
 from .theme_v1 import MENU_QSS, ui_font
 from .touch import enable_touch_scroll, enable_global_touch
 
@@ -122,6 +123,17 @@ class ResizeHandle(QWidget):
         super().mouseReleaseEvent(e)
 
 
+class FloatPanel(QWidget):
+    def __init__(self, store, parent):
+        super().__init__(parent)
+        self.store = store
+
+    def paintEvent(self, event):
+        skin = theme.get(self.store.settings.get("skin"))
+        with QPainter(self) as painter:
+            theme.paint_panel(painter, QRectF(self.rect()), skin, self.store.settings["opacity"])
+
+
 class DutyCard(QFrame):
     """可点击的值日卡片：轻点打开快捷换组，拖动仍交给外层滚动"""
     clicked = Signal()
@@ -132,6 +144,13 @@ class DutyCard(QFrame):
         self._touch_active = False
         self._ignore_mouse_until = 0.0
         self.setCursor(Qt.PointingHandCursor)
+        self.skin = theme.get("glass")
+        self.card_index = 0
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            theme.paint_card(painter, QRectF(self.rect()).adjusted(1, 1, -1, -1),
+                             self.skin, self.card_index)
 
     def _ignore_mouse(self) -> bool:
         return self._touch_active or time.monotonic() < self._ignore_mouse_until
@@ -658,7 +677,8 @@ class FloatWindow(QWidget):
         except OSError:
             self.bg_label.hide()
             return
-        key = (path, stamp, w, h, round(dpr, 2), round(opacity, 2))
+        skin = theme.get(self.store.settings.get("skin"))
+        key = (path, stamp, w, h, round(dpr, 2), round(opacity, 2), skin.key)
         if key == self._bg_key:
             return
         img = QImage(path)
@@ -678,7 +698,7 @@ class FloatWindow(QWidget):
         p = QPainter(canvas)
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        radius = int(18 * min(1.3, self._scale) * dpr)
+        radius = int(skin.radius * dpr)
         shape = QPainterPath()
         shape.addRoundedRect(0, 0, pw, ph, radius, radius)
         p.setClipPath(shape)
@@ -686,8 +706,8 @@ class FloatWindow(QWidget):
         p.drawImage(0, 0, cropped)
         p.setOpacity(1.0)
         veil = QLinearGradient(0, 0, 0, ph)
-        veil.setColorAt(0.0, QColor(30, 48, 76, 105))
-        veil.setColorAt(1.0, QColor(15, 24, 38, 155))
+        veil.setColorAt(0.0, theme.color(skin.bg_a, .60))
+        veil.setColorAt(1.0, theme.color(skin.bg_b or skin.bg_a, .74))
         p.fillRect(0, 0, pw, ph, veil)
         p.setClipping(False)
         p.setPen(QPen(QColor(255, 255, 255, 38), max(1.0, dpr)))
@@ -705,7 +725,7 @@ class FloatWindow(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
 
-        self.root = QWidget(self)
+        self.root = FloatPanel(self.store, self)
         self.root.setObjectName("root")
         self.root.setAttribute(Qt.WA_StyledBackground, True)
         outer.addWidget(self.root)
@@ -877,7 +897,7 @@ class FloatWindow(QWidget):
         self._close_unlock_popup()
         m = QMenu(self)
         m.setObjectName("floatMenu")
-        m.setStyleSheet(MENU_QSS)
+        m.setStyleSheet(theme.menu_qss(theme.get(self.store.settings.get("skin"))))
         class_groups = self.store.groups_for("classroom")
         clean_groups = self.store.groups_for("cleaning")
         both = self.store.display_scope == "both"
@@ -1027,11 +1047,13 @@ class FloatWindow(QWidget):
 
     def _apply_fonts(self):
         self._apply_metrics()
-        self.lb_title.setFont(ui_font(self._fs(12), True))
+        skin = theme.get(self.store.settings.get("skin"))
+        self.lb_title.setFont(theme.font(skin.title_font, self._fs(12), True, skin.title_spacing))
         self.lb_date.setFont(ui_font(self._fs(9)))
         self.lb_today_tag.setFont(ui_font(self._fs(10.2), True))
         self.lb_dot_today.setFont(ui_font(self._fs(8), True))
-        name_font = ui_font(self._fs(16) * self.store.settings.get("float_scale", 1.0), True)
+        name_font = theme.font(skin.name_font, self._fs(16) * self.store.settings.get("float_scale", 1.0),
+                               True, skin.name_spacing * self._scale)
         self.lb_members.setFont(name_font)
         self._dual_names.setFont(name_font)
         self._dual_tag.setFont(self.lb_today_tag.font())
@@ -1044,37 +1066,30 @@ class FloatWindow(QWidget):
             row["dot"].setFont(ui_font(self._fs(8), True))
             row["label"].setFont(ui_font(self._fs(10.2), True))
             row["names"].setFont(name_font)
+        for i, card in enumerate([self.card_today, self._dual_card] +
+                                 [row["widget"] for row in self._area_rows()]):
+            card.skin = skin
+            card.card_index = i if i < 2 else i - 1
+            card.update()
+        self.root.update()
         self._apply_qss()
 
     def _apply_qss(self):
-        a = int(255 * float(self.store.settings.get("opacity", 0.65)))
-        r = int(18 * min(1.3, self._scale))
-        card_r = int(13 * min(1.3, self._scale))
+        skin = theme.get(self.store.settings.get("skin"))
+        if getattr(self, "_styled_skin", None) == skin.key:
+            return
+        self._styled_skin = skin.key
         self.setStyleSheet(f"""
-            #root {{
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(56, 76, 108, {a}),
-                    stop:1 rgba(30, 46, 70, {a}));
-                border: 1px solid rgba(255, 255, 255, 38);
-                border-radius: {r}px;
-            }}
-            #title {{ color: #ffffff; }}
-            #sub {{ color: #c3d0e2; }}
-            #cardLabel {{ color: #dbe6f5; }}
-            #cardDot {{ color: #8fbaff; }}
-            #dutyNames {{ color: #ffffff; }}
-            #section {{ color: #b9c8dc; padding-top: 2px; }}
-            #foot {{ color: rgba(225, 235, 248, 0.78); padding-right: 30px; }}
-            QFrame#dutyCard {{
-                background: rgba(255, 255, 255, 24);
-                border: 1px solid rgba(255, 255, 255, 22);
-                border-radius: {card_r}px;
-            }}
+            #title, #cardLabel, #dutyNames {{ color: {skin.text}; }}
+            #sub {{ color: {skin.sub}; }}
+            #cardDot {{ color: {skin.accent}; }}
+            #foot {{ color: {skin.sub}; padding-right: 30px; }}
+            QFrame#dutyCard {{ background: transparent; border: none; }}
             QPushButton#iconBtn {{
                 background: transparent;
                 border: none;
                 border-radius: 12px;
-                color: #e3ebf6;
+                color: {skin.icon};
             }}
             QPushButton#iconBtn:hover {{ background: rgba(255, 255, 255, 26); }}
             QPushButton#iconBtn:pressed {{ background: rgba(255, 255, 255, 42); }}

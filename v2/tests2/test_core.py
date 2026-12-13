@@ -171,8 +171,8 @@ check("v1 区域名迁移", st3.state["areas"][0]["name"] == "走廊")
 os.remove(p1)
 check("v1 设置映射函数", v1_settings_map({"always_on_top": True})["always_on_top"] is True)
 
-print("== 8 套皮肤齐全 ==")
-check("皮肤数量 8", len(theme.SKINS) == 8, len(theme.SKINS))
+print("== 内置外观 ==")
+check("12 套外观齐全", len(theme.SKINS) == 12 and set(theme.SKIN_ORDER) == set(theme.SKINS))
 for key in theme.SKIN_ORDER:
     s = theme.get(key)
     check(f"皮肤 {key} 有名称", bool(s.name))

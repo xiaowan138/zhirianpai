@@ -184,6 +184,7 @@ def default_settings() -> Dict[str, Any]:
         # 更新
         "update_check": True,
         "update_auto": False,
+        "update_mirrors": True,
         # 引导
         "onboard_done": False,
         "tray_hint_done": False,
@@ -325,6 +326,8 @@ class Store(QObject):
                         st["settings"][k] = v
                 elif k in st["settings"] and (default is None or type(v) is type(default)):
                     st["settings"][k] = v
+        from .theme import get as get_skin
+        st["settings"]["skin"] = get_skin(st["settings"]["skin"]).key
         sec = raw.get("security")
         if isinstance(sec, dict):
             st["security"].update({k: sec.get(k, st["security"][k])
@@ -340,9 +343,11 @@ class Store(QObject):
     def _norm_groups(raw: List[Any]) -> List[Dict[str, Any]]:
         out = []
         for i, g in enumerate(raw):
-            if not isinstance(g, dict):
-                continue
+            if not isinstance(g, dict) or not isinstance(g.get("name", ""), str):
+                raise ValueError("小组名称格式不正确")
             mem = g.get("members", "")
+            if not isinstance(mem, (str, list)):
+                raise ValueError("小组成员格式不正确")
             if isinstance(mem, list):
                 mem = members_text([str(x).strip() for x in mem if str(x).strip()])
             out.append({
@@ -807,7 +812,9 @@ class Store(QObject):
             st = self._normalize(raw)
         except (TypeError, ValueError, AttributeError):
             return False, "名单内容格式不正确"
-        st["settings"].update({k: v for k, v in self.settings.items() if k.startswith("ai_")})
+        local = {"autostart", "tray_hint_done", "onboard_done", "background_image", "click_through"}
+        st["settings"].update({k: v for k, v in self.settings.items()
+                               if k in local or k.startswith(("ai_", "update_"))})
         st["security"] = copy.deepcopy(self.security)
         ok, message = self.replace_roster(st)
         if not ok:
@@ -942,7 +949,11 @@ class Store(QObject):
         self.touch()
 
     def edit_group(self, gid: str, name: str, members: str, target: str = "shared") -> None:
-        self.update_group(gid, name, members)
+        for group in self._list_for(target):
+            if group["id"] == gid:
+                group.update(name=name.strip() or group["name"], members=members)
+                self.touch()
+                return
 
     def delete_group(self, gid: str, target: str = "shared") -> None:
         self.remove_group(gid, "cleaning_separate" if target == "cleaning" else "shared")

@@ -59,6 +59,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, APPDATA=tmp, L
     assert store.cleaning_groups[-2]["id"] == gid
     store.remove_group(gid, "cleaning")
     assert store.groups == original and len(store.cleaning_groups) == 3
+    admin.section.button(4).click()
     admin.ed_ai_endpoint.setText("https://example.com/v1")
     admin.ed_ai_model.setText("online-test")
     admin._save_ai_fields()

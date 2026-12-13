@@ -140,6 +140,27 @@ SKINS: Dict[str, Skin] = {
         title_spacing=1.0, shadow=True, rotate_cards=1.3,
         decor=("board",), icon="#5A5247",
     ),
+    "contrast": Skin(
+        key="contrast", name="黑白投影", desc="黑底白字 · 大屏高对比", kind="glass",
+        bg_a="#090909", bg_b="#090909", text="#FFFFFF", sub="#F5F5F5",
+        card_alpha=0, card_border_alpha=.88, accent="#FFDD48", radius=4, card_radius=2,
+    ),
+    "berry": Skin(
+        key="berry", name="梅子紫", desc="深紫底 · 浅粉标记", kind="glass",
+        bg_a="#513748", bg_b="#281D2C", sub="#F2D6E5", accent="#FFB3BF",
+        card_alpha=.08, card_radius=6, radius=10,
+    ),
+    "linen": Skin(
+        key="linen", name="青瓷", desc="青白底 · 墨绿字", kind="glass",
+        bg_a="#E6F3EE", bg_b="#CBE3DA", text="#133F36", sub="#345A50",
+        card_alpha=.58, card_border="#416556", card_border_alpha=.28, accent="#16654F",
+        radius=10, card_radius=5, icon="#163B33",
+    ),
+    "blueprint": Skin(
+        key="blueprint", name="蓝图", desc="靛蓝底 · 浅蓝线框", kind="glass",
+        bg_a="#17457A", bg_b="#153462", sub="#DBEBFE", accent="#97F0F9",
+        card_alpha=.02, card_border_alpha=.5, radius=0, card_radius=0,
+    ),
     "kraft": Skin(
         key="kraft", name="牛皮纸档案", desc="土黄纸 · 方章标签", kind="kraft",
         bg_a="#D8C4A0", card_bg="#E9DCC2", card_alpha=1.0,
@@ -151,7 +172,8 @@ SKINS: Dict[str, Skin] = {
     ),
 }
 
-SKIN_ORDER = ["glass", "teal", "warm", "paper", "chalk", "exercise", "sticky", "kraft"]
+SKIN_ORDER = ["glass", "teal", "warm", "chalk", "paper", "exercise", "sticky", "kraft",
+              "linen", "contrast", "berry", "blueprint"]
 DEFAULT_SKIN = "glass"
 
 # 管理界面固定用纸面配色：皮肤只影响悬浮窗，设置页必须始终可读

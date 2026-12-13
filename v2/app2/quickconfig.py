@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QHBoxLayout,
                                QWidget)
 
 from .data import Store, app_dir, default_settings, new_id
+from .theme import SKINS
 from .touch import enable_touch_scroll
 from .transfer_dialog import TransferDialog, prompt
 
@@ -114,7 +115,7 @@ PRESETS: List[Dict[str, Any]] = [
 CONF_KEYS = (
     "group_mode", "show_classroom", "show_cleaning", "cleaning_paired", "show_members", "show_date",
     "show_weekday", "show_elapsed", "layout", "dual_mode",
-    "float_scale", "opacity", "always_on_top", "cleaning_direction",
+    "float_scale", "opacity", "always_on_top", "cleaning_direction", "skin",
     "anim_enabled", "anim_switch", "anim_entrance", "anim_splash",
     "anim_low_power", "remind_times", "remind_silent", "remind_skip_weekend", "remind_native",
 )
@@ -203,7 +204,7 @@ def import_conf(store: Store, path: str, *,
                 return False, f"配置中的 {key} 超出允许范围"
         elif type(value) is not expected:
             return False, f"配置中的 {key} 格式不正确"
-    for key, choices in {"layout": ("single", "dual"), "group_mode": ("shared", "separate"),
+    for key, choices in {"skin": SKINS, "layout": ("single", "dual"), "group_mode": ("shared", "separate"),
                          "dual_mode": ("side", "stack", "current_next", "paired"),
                          "cleaning_direction": ("forward", "reverse")}.items():
         if key in settings and settings[key] not in choices:
@@ -223,7 +224,10 @@ def import_conf(store: Store, path: str, *,
                 incoming[key] = [{"id": new_id("a"), "name": str(item.get("name") or "清洁区")}
                                  for item in items]
             else:
-                incoming[key] = Store._norm_groups(items)
+                try:
+                    incoming[key] = Store._norm_groups(items)
+                except ValueError as exc:
+                    return False, str(exc)
         if "groups" in incoming and "q_groups" not in incoming and not store.has_custom_roster:
             incoming["q_groups"] = [dict(group) for group in incoming["groups"]]
 

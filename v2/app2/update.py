@@ -7,6 +7,10 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
+import queue
+import threading
+import time
 import hmac
 import json
 import logging
@@ -136,22 +140,121 @@ def pick_asset(info: Optional[Dict]) -> Optional[Dict]:
     return None
 
 
-def download(asset: Dict, dest: Path, on_progress=None, cancel_event=None) -> Tuple[bool, str]:
+MIRRORS = ("gh-proxy.com", "ghproxy.net", "gh.monlor.com", "gh.idayer.com",
+           "ghfile.geekertao.top", "cdn.gh-proxy.org", "v4.gh-proxy.org")
+GITHUB_HOSTS = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+
+
+class _RestrictedRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, hosts):
+        self.hosts = hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parts = urlsplit(newurl)
+        if parts.scheme != "https" or parts.netloc not in self.hosts:
+            raise ValueError("下载线路发生未知跳转")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_asset(asset, mirror, probe=False):
+    if mirror and mirror not in MIRRORS:
+        raise ValueError("未知镜像")
+    if not asset["url"].startswith(f"https://github.com/{REPO}/releases/download/"):
+        raise ValueError("无效的发布地址")
+    url = (f"https://{mirror}/" if mirror else "") + asset["url"]
+    headers = {"User-Agent": "ClassDuty2-Updater", "Accept": "application/octet-stream",
+               "Accept-Encoding": "identity"}
+    if probe:
+        headers["Range"] = "bytes=0-1023"
+    opener = urllib.request.build_opener(_RestrictedRedirect(GITHUB_HOSTS | {mirror}))
+    return opener.open(urllib.request.Request(url, headers=headers), timeout=4 if probe else (8 if mirror else 15))
+
+
+def _probe(asset, mirror):
+    start = time.monotonic()
+    with _open_asset(asset, mirror, probe=True) as response:
+        if response.status == 206:
+            if response.headers.get("Content-Range") != f"bytes 0-1023/{asset['size']}":
+                return None
+        elif response.status != 200 or response.headers.get("Content-Length") != str(asset["size"]):
+            return None
+        data = response.read(1024)
+        if len(data) != 1024 or not data.startswith(b"MZ"):
+            return None
+    return round((time.monotonic() - start) * 1000)
+
+
+def rank_sources(asset, cancel_event=None, timeout=4.5):
+    """Time the first KiB of this exact installer, including redirects and TLS."""
+    results = queue.Queue()
+    def measure(host):
+        try:
+            elapsed = _probe(asset, host)
+        except (OSError, ValueError, http.client.HTTPException):
+            elapsed = None
+        results.put((elapsed, host))
+
+    hosts = ("", *MIRRORS)
+    deadline = time.monotonic() + timeout
+    for host in hosts:
+        threading.Thread(target=measure, args=(host,), daemon=True).start()
+    ranked = []
+    pending = len(hosts)
+    while pending and time.monotonic() < deadline:
+        if cancel_event is not None and cancel_event.is_set():
+            return []
+        try:
+            latency, host = results.get(timeout=.08)
+        except queue.Empty:
+            continue
+        pending -= 1
+        if latency is not None:
+            ranked.append((latency, host))
+    ranked.sort()
+    if not any(not host for _, host in ranked):
+        ranked.append((None, ""))  # GitHub may serve full downloads but decline range requests.
+    return ranked
+
+
+def download(asset: Dict, dest: Path, on_progress=None, cancel_event=None, *,
+             mirrors=False, on_source=None) -> Tuple[bool, str]:
+    if cancel_event is not None and cancel_event.is_set():
+        return False, "已取消下载"
+    routes = rank_sources(asset, cancel_event) if mirrors else [(None, "")]
+    message = "已取消下载"
+    for index, (latency, host) in enumerate(routes):
+        if cancel_event is not None and cancel_event.is_set():
+            return False, "已取消下载"
+        if on_source:
+            label = host or "GitHub 官方"
+            on_source(("换用 " if index else "") + label +
+                      (f" · {latency} ms" if latency is not None else ""))
+        if on_progress:
+            on_progress(0, asset["size"])
+        ok, message = _download_one(asset, dest, host, on_progress, cancel_event,
+                                    can_switch=index + 1 < len(routes))
+        if ok:
+            return True, ""
+        if cancel_event is not None and cancel_event.is_set():
+            return False, "已取消下载"
+    return False, message
+
+
+def _download_one(asset, dest, mirror, on_progress, cancel_event, *, can_switch=False):
     tmp = dest.with_suffix(".part")
     try:
-        request = urllib.request.Request(asset["url"], headers={
-            "User-Agent": "ClassDuty2-Updater", "Accept": "application/octet-stream",
-        })
         digest = hashlib.sha256()
         total = asset["size"]
         got = 0
-        with urllib.request.urlopen(request, timeout=20) as response, tmp.open("wb") as output:
+        with _open_asset(asset, mirror) as response, tmp.open("wb") as output:
             final = urlsplit(response.geturl())
-            if final.scheme != "https" or final.netloc not in {
-                "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
-            }:
+            if final.scheme != "https" or final.netloc not in GITHUB_HOSTS | {mirror}:
                 raise ValueError("下载地址无效")
-            while chunk := response.read(256 * 1024):
+            # read1 returns after a single buffered read, even on trickling connections.
+            read = getattr(response, "read1", response.read)
+            window_start, window_bytes = time.monotonic(), 0
+            last_report = window_start
+            while chunk := read(128 * 1024):
                 if cancel_event is not None and cancel_event.is_set():
                     raise InterruptedError("已取消下载")
                 got += len(chunk)
@@ -159,15 +262,22 @@ def download(asset: Dict, dest: Path, on_progress=None, cancel_event=None) -> Tu
                     raise ValueError("文件大小不符")
                 digest.update(chunk)
                 output.write(chunk)
-                if on_progress:
+                now = time.monotonic()
+                if on_progress and (got == total or now - last_report >= .15):
                     on_progress(got, total)
+                    last_report = now
+                elapsed = now - window_start
+                if can_switch and elapsed >= 12:
+                    if got * 10 < total * 9 and got - window_bytes < elapsed * 96 * 1024:
+                        raise TimeoutError("当前线路持续过慢")
+                    window_start, window_bytes = now, got
         if cancel_event is not None and cancel_event.is_set():
             raise InterruptedError("已取消下载")
         if got != total or not hmac.compare_digest(digest.hexdigest(), asset["sha256"]):
             raise ValueError("文件未通过 SHA-256 校验")
         tmp.replace(dest)
         return True, ""
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as exc:
         return False, f"下载失败：{exc}"
     finally:
         tmp.unlink(missing_ok=True)
