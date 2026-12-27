@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="值日安排网站站长后台：网站备份与签名更新包管理。">
+  <meta name="theme-color" content="#f3f3f3">
+  <title>值日安排 · 站长后台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f6cbd'/%3E%3Cpath d='M7 11h18M7 16h10M7 21h6M18 20.5l3 3 5-6' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="admin.css?v=2.0.4.4">
+<script defer src="admin.js?v=2.0.4.4"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="6" fill="currentColor"/>
+          <path d="M7 11h18M7 16h10M7 21h6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M18 20.5l3 3 5-6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="brand-copy">
+          <h1>值日安排 · 站长后台</h1>
+          <p>网站备份与更新</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="account-chip">
+          <span class="account-avatar" id="accountAvatar" aria-hidden="true">…</span>
+          <span class="account-copy">
+            <span class="account-label" id="accountRole">正在验证</span>
+            <span class="account-value" id="accountName">请稍候…</span>
+          </span>
+        </div>
+        <a class="btn btn-secondary btn-sm topbar-link" href="/">
+          返回网站
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M11.5 5.5 16 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="page">
+    <div id="messageBanner" class="banner" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <span class="banner-icon" id="bannerIcon" aria-hidden="true"></span>
+      <div class="banner-copy">
+        <strong class="banner-title" id="bannerTitle"></strong>
+        <div class="banner-detail" id="bannerDetail"></div>
+      </div>
+      <button id="bannerClose" class="icon-btn" type="button" aria-label="关闭消息">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <section id="viewLoading" class="state-card" aria-live="polite">
+      <span class="spinner spinner-lg" aria-hidden="true"></span>
+      <h2>正在验证管理权限…</h2>
+      <p>正在检查登录状态与站长权限，请稍候。</p>
+    </section>
+
+    <section id="viewLogin" class="state-card state-card-narrow" aria-labelledby="loginTitle" hidden>
+      <div class="state-icon" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 20 20"><path d="M6 9V7a4 4 0 0 1 8 0v2M4.5 9h11v7.2h-11zM10 12v1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <h2 id="loginTitle">请先登录管理员账号</h2>
+      <p>请先返回网站登录，登录成功后再重新打开 <code>/admin.html</code>。未登录时不会显示备份或更新操作。</p>
+      <div class="state-actions">
+        <a class="btn btn-primary" href="/">
+          返回网站登录
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M11.5 5.5 16 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+      </div>
+    </section>
+
+    <section id="viewForbidden" class="state-card state-card-narrow" aria-labelledby="forbiddenTitle" hidden>
+      <div class="state-icon state-icon-warn" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 20 20"><path d="M10 2.8 16 5.2v4.3c0 3.8-2.4 6.4-6 7.7-3.6-1.3-6-3.9-6-7.7V5.2zM10 7.2v3.8M10 13.1v.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <h2 id="forbiddenTitle">当前账号没有站长权限</h2>
+      <p>该账号已登录，但尚未加入站长名单，因此无法使用备份与更新功能。</p>
+      <dl class="account-facts">
+        <div><dt>UID</dt><dd id="forbiddenUid">—</dd></div>
+        <div><dt>邮箱</dt><dd id="forbiddenEmail">—</dd></div>
+      </dl>
+      <div class="code-help">把该 UID 加入服务器 <code>config.php</code> 的 <code>admin_ids</code> 后刷新</div>
+      <div class="state-actions">
+        <button id="forbiddenRetry" class="btn btn-primary" type="button">刷新权限</button>
+        <a class="btn btn-secondary" href="/">返回网站</a>
+      </div>
+    </section>
+
+    <section id="viewError" class="state-card state-card-narrow" aria-labelledby="viewErrorTitle" hidden>
+      <div class="state-icon state-icon-danger" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 20 20"><path d="M10 3.3 17.2 15.8H2.8zM10 8v3.6M10 13.8v.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <h2 id="viewErrorTitle">无法加载管理会话</h2>
+      <p id="viewErrorMessage">请检查网络连接后重试。</p>
+      <div class="state-actions">
+        <button id="viewErrorRetry" class="btn btn-primary" type="button">重新检查</button>
+        <a class="btn btn-secondary" href="/">返回网站</a>
+      </div>
+    </section>
+
+    <div id="viewAdmin" hidden>
+      <section class="overview" aria-labelledby="overviewTitle">
+        <div class="overview-head">
+          <h2 id="overviewTitle" tabindex="-1">站点概览</h2>
+          <span class="muted">以下信息来自当前管理员会话</span>
+        </div>
+        <div class="overview-grid">
+          <div class="stat-card" id="statVersionCard" data-status="neutral">
+            <span class="stat-label">当前站点版本</span>
+            <strong class="stat-value" id="statVersion">—</strong>
+            <span class="stat-note" id="statVersionNote"></span>
+          </div>
+          <div class="stat-card" id="statReleaseCard" data-status="neutral">
+            <span class="stat-label">发布日</span>
+            <strong class="stat-value" id="statReleased">—</strong>
+            <span class="stat-note" id="statReleaseNote"></span>
+          </div>
+          <div class="stat-card" id="statPhpCard" data-status="neutral">
+            <span class="stat-label">PHP 版本</span>
+            <strong class="stat-value" id="statPhp">—</strong>
+            <span class="stat-note"></span>
+          </div>
+          <div class="stat-card" id="statZipCard" data-status="neutral">
+            <span class="stat-label">ZipArchive</span>
+            <strong class="stat-value" id="statZip">—</strong>
+            <span class="stat-note">更新必需扩展</span>
+          </div>
+          <div class="stat-card" id="statSodiumCard" data-status="neutral">
+            <span class="stat-label">Sodium</span>
+            <strong class="stat-value" id="statSodium">—</strong>
+            <span class="stat-note">签名校验必需扩展</span>
+          </div>
+          <div class="stat-card" id="statStorageCard" data-status="neutral">
+            <span class="stat-label">备份目录</span>
+            <strong class="stat-value" id="statStorage">检查中…</strong>
+            <span class="stat-note">备份存储状态</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <aside class="side-col">
+          <nav class="side-nav" aria-label="后台分区导航">
+            <p class="side-nav-title">管理分区</p>
+            <a class="side-link" href="#section-backups">
+              <span class="side-ico" aria-hidden="true">
+                <svg class="icon" viewBox="0 0 20 20"><path d="M3.5 5.2h13v3.2h-13zM5 8.4v6.8h10V8.4M7.5 11.3h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span><strong>备份管理</strong><small>创建、下载、恢复与删除</small></span>
+            </a>
+            <a class="side-link" href="#section-updates">
+              <span class="side-ico" aria-hidden="true">
+                <svg class="icon" viewBox="0 0 20 20"><path d="M3.5 6.7 10 3.3l6.5 3.4v6.6L10 16.7l-6.5-3.4zM3.7 6.8 10 10.2l6.3-3.4M10 10.2v6.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span><strong>更新包</strong><small>上传校验、应用与历史</small></span>
+            </a>
+          </nav>
+          <div class="side-note">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8 16 5.2v4.3c0 3.8-2.4 6.4-6 7.7-3.6-1.3-6-3.9-6-7.7V5.2zM7.4 10.1l1.8 1.8 3.4-3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <p><strong>操作提示</strong><br>恢复与应用更新前会自动创建安全备份。页面不会展示密钥或数据库内容。</p>
+          </div>
+        </aside>
+
+        <div class="content-col">
+          <section id="section-backups" class="panel" aria-labelledby="backupsTitle">
+            <header class="panel-head">
+              <div class="panel-heading">
+                <p class="eyebrow">备份管理</p>
+                <h2 id="backupsTitle" tabindex="-1">网站备份</h2>
+                <p class="panel-desc">备份包含<strong>数据库 + config.php + homepage.json</strong>，存放在网站公开目录之外。备份含账号资料与密钥，下载后请妥善保管。</p>
+              </div>
+              <div class="panel-actions">
+                <button id="refreshBackups" class="btn btn-secondary" type="button">
+                  <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7.5A6.5 6.5 0 1 0 16.4 12M16 3.5v4.2h-4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  刷新
+                </button>
+                <button id="createBackup" class="btn btn-primary" type="button" disabled>
+                  <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  立即备份
+                </button>
+              </div>
+            </header>
+
+            <div id="storageWarning" class="callout callout-warning" role="status" hidden>
+              <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.3 17.2 15.8H2.8zM10 8v3.6M10 13.8v.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>备份目录当前不可写，创建、恢复与删除备份已禁用。请检查服务器上备份目录的写权限；已有备份仍可下载。</span>
+            </div>
+
+            <div id="restoreResult" class="result-box" role="status" hidden>
+              <span class="result-icon" aria-hidden="true">
+                <svg class="icon" viewBox="0 0 20 20"><path d="M4.8 10.4l3.2 3.2 7.2-7.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <div class="result-copy">
+                <strong>备份已恢复</strong>
+                <p id="restoreResultSummary"></p>
+                <p class="result-meta">安全快照：<code id="restoreResultSnapshot"></code></p>
+                <p class="muted" id="restoreResultNote" hidden></p>
+              </div>
+              <button id="restoreResultClose" class="icon-btn" type="button" aria-label="关闭恢复结果">
+                <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+
+            <div class="table-wrap" role="region" aria-label="备份列表，可横向滚动" tabindex="0">
+              <table class="data-table backups-table">
+                <caption class="sr-only">网站备份列表</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">备份名称</th>
+                    <th scope="col">类型</th>
+                    <th scope="col">创建时间</th>
+                    <th scope="col">站点版本</th>
+                    <th scope="col">大小</th>
+                    <th scope="col">内容</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="backupsBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="section-updates" class="panel" aria-labelledby="updatesTitle">
+            <header class="panel-head">
+              <div class="panel-heading">
+                <p class="eyebrow">更新包</p>
+                <h2 id="updatesTitle" tabindex="-1">网站更新</h2>
+                <p class="panel-desc">更新包须为签名文件 <code>ClassDuty-Web-Update-*.zip</code>，流程为：<strong>上传 → 校验 → 自动备份 → 确认应用 → 失败自动回滚</strong>。更新不会修改 <code>config.php</code>、后台存储目录或手动备份。</p>
+              </div>
+              <div class="panel-actions">
+                <span class="version-chip">当前版本 <strong id="updateCurrentVersion">—</strong></span>
+                <button id="refreshUpdates" class="btn btn-secondary" type="button">
+                  <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7.5A6.5 6.5 0 1 0 16.4 12M16 3.5v4.2h-4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  刷新
+                </button>
+              </div>
+            </header>
+
+            <div id="updateExtWarning" class="callout callout-warning" role="status" hidden>
+              <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.3 17.2 15.8H2.8zM10 8v3.6M10 13.8v.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span id="updateExtWarningText"></span>
+            </div>
+
+            <div class="upload-card">
+              <div class="upload-head">
+                <h3>上传并校验更新包</h3>
+                <p>仅接受单个 <code>.zip</code> 文件，最大 <span id="updateMaxSize">20 MB</span>。上传后只做校验，不会立即应用。</p>
+              </div>
+              <input id="updateFileInput" type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+              <button id="updateDropzone" class="dropzone" type="button" aria-controls="updateFileInput" aria-describedby="dropzoneHint">
+                <span class="dropzone-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 20 20"><path d="M10 13V4.2M6.3 7.9 10 4.2l3.7 3.7M4 15.8h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <span class="dropzone-copy">
+                  <strong>拖放更新包到此处，或点击选择文件</strong>
+                  <span id="dropzoneHint">仅支持单个 .zip 更新包</span>
+                </span>
+                <span class="dropzone-browse">选择文件</span>
+              </button>
+
+              <div id="selectedFile" class="selected-file" hidden>
+                <span class="file-ico" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 20 20"><path d="M5 2.8h6l4 4v10.4H5zM11 2.8v4.2h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <div class="selected-file-copy">
+                  <strong id="selectedFileName"></strong>
+                  <span id="selectedFileSize"></span>
+                </div>
+                <button id="clearFile" class="icon-btn" type="button" aria-label="移除已选更新包">
+                  <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <p id="fileError" class="field-error" role="alert" hidden></p>
+
+              <div class="upload-actions">
+                <button id="uploadUpdate" class="btn btn-primary" type="button" disabled>上传并校验</button>
+              </div>
+
+              <div id="uploadStatus" class="upload-status" role="status" aria-live="polite" hidden>
+                <div class="upload-status-head">
+                  <span id="uploadStatusText">正在上传并校验签名与文件哈希…</span>
+                  <span id="uploadPercent" aria-hidden="true"></span>
+                </div>
+                <div id="uploadProgress" class="progress-track" role="progressbar" aria-label="上传进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div id="uploadProgressBar" class="progress-bar"></div>
+                </div>
+              </div>
+
+              <div id="uploadError" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+            </div>
+
+            <div class="subsection-head">
+              <div>
+                <h3>待应用更新</h3>
+                <p>校验通过的更新包不会自动应用，请核对版本、说明与改动文件。</p>
+              </div>
+              <span class="count-badge" id="pendingCount">0 个</span>
+            </div>
+            <div id="pendingList" class="pending-list"></div>
+
+            <div class="subsection-head history-head">
+              <div>
+                <h3>更新历史</h3>
+                <p>记录每次应用更新的结果与备份信息。</p>
+              </div>
+            </div>
+            <div class="table-wrap" role="region" aria-label="更新历史，可横向滚动" tabindex="0">
+              <table class="data-table history-table">
+                <caption class="sr-only">更新历史</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">时间</th>
+                    <th scope="col">版本变化</th>
+                    <th scope="col">状态</th>
+                    <th scope="col">备份名称</th>
+                    <th scope="col">改动</th>
+                    <th scope="col">操作人</th>
+                  </tr>
+                </thead>
+                <tbody id="historyBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="restoreDialog" class="modal" aria-labelledby="restoreDialogTitle" aria-describedby="restoreDialogDesc">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="restoreDialogTitle">确认恢复备份</h2>
+          <p class="modal-kicker">危险操作 · 将覆盖当前站点数据</p>
+        </div>
+        <button class="icon-btn modal-close" type="button" data-dismiss aria-label="关闭恢复确认">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <dl class="modal-facts">
+          <div><dt>备份名称</dt><dd id="restoreBackupName" class="mono"></dd></div>
+          <div><dt>站点版本</dt><dd id="restoreBackupVersion"></dd></div>
+          <div><dt>创建时间</dt><dd id="restoreBackupCreated"></dd></div>
+        </dl>
+        <p class="modal-warning" id="restoreDialogDesc">恢复会覆盖当前数据库、config.php 与 homepage.json；旧 config 可能改变域名、密钥和管理员设置；系统会先自动创建一个恢复前备份。</p>
+        <div id="restoreModalError" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <label class="check-row" for="restoreConfirmCheck">
+          <input id="restoreConfirmCheck" type="checkbox">
+          <span>我已了解上述风险，确认恢复此备份</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" type="button" data-dismiss>取消</button>
+        <button id="restoreConfirmBtn" class="btn btn-danger" type="button" disabled>确认恢复</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="deleteDialog" class="modal" aria-labelledby="deleteDialogTitle" aria-describedby="deleteDialogDesc">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="deleteDialogTitle">删除备份</h2>
+          <p class="modal-kicker">删除后无法在后台找回</p>
+        </div>
+        <button class="icon-btn modal-close" type="button" data-dismiss aria-label="关闭删除确认">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-target mono" id="deleteBackupName"></p>
+        <p class="modal-target-meta" id="deleteBackupMeta"></p>
+        <p class="modal-lead" id="deleteDialogDesc">此操作只删除这一份备份，不会影响其他备份或当前站点数据，请确认不再需要它。</p>
+        <div id="deleteModalError" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" type="button" data-dismiss>取消</button>
+        <button id="deleteConfirmBtn" class="btn btn-danger" type="button">确认删除</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="discardDialog" class="modal" aria-labelledby="discardDialogTitle" aria-describedby="discardDialogDesc">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="discardDialogTitle">丢弃待应用更新</h2>
+          <p class="modal-kicker">仅移除这个已上传的更新包</p>
+        </div>
+        <button class="icon-btn modal-close" type="button" data-dismiss aria-label="关闭丢弃确认">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-target mono" id="discardPackageName"></p>
+        <p class="modal-target-meta" id="discardPackageMeta"></p>
+        <p class="modal-lead" id="discardDialogDesc">丢弃后，需要重新上传并通过校验才能应用这个更新。当前站点版本不会改变。</p>
+        <div id="discardModalError" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" type="button" data-dismiss>取消</button>
+        <button id="discardConfirmBtn" class="btn btn-danger" type="button">确认丢弃</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="applyDialog" class="modal" aria-labelledby="applyDialogTitle" aria-describedby="applyDialogDesc">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="applyDialogTitle">确认应用更新</h2>
+          <p class="modal-kicker">请核对版本、说明与改动</p>
+        </div>
+        <button class="icon-btn modal-close" type="button" data-dismiss aria-label="关闭应用确认">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="apply-versions" aria-label="版本变化">
+          <div class="apply-version">
+            <span>当前版本</span>
+            <strong id="applyCurrentVersion">—</strong>
+          </div>
+          <span class="apply-arrow" aria-hidden="true">→</span>
+          <div class="apply-version apply-version-new">
+            <span>更新后版本</span>
+            <strong id="applyNewVersion">—</strong>
+          </div>
+        </div>
+        <p class="apply-package">更新包：<span class="mono" id="applyPackageName"></span></p>
+        <div class="apply-notes">
+          <h3>更新说明</h3>
+          <div class="notes-text" id="applyNotes"></div>
+        </div>
+        <div class="apply-safety">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8 16 5.2v4.3c0 3.8-2.4 6.4-6 7.7-3.6-1.3-6-3.9-6-7.7V5.2zM7.4 10.1l1.8 1.8 3.4-3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <p>应用前将自动创建更新前备份（包含当前数据库、config.php 与 homepage.json）。</p>
+        </div>
+        <p class="modal-warning" id="applyDialogDesc">应用会替换白名单内的网站代码文件，期间请勿关闭页面；失败将自动回滚。</p>
+        <div id="applyModalError" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <label class="check-row" for="applyConfirmCheck">
+          <input id="applyConfirmCheck" type="checkbox">
+          <span>我已了解上述影响，确认应用此更新</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" type="button" data-dismiss>取消</button>
+        <button id="applyConfirmBtn" class="btn btn-primary" type="button" disabled>确认应用</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

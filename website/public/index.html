@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="值日安排 ClassDuty：面向教室大屏的班级值日与设备远程管理。桌面端负责日常排班、触摸换组与悬浮窗显示；登录网页控制台并完成授权配对后，可临时换人、调整显示范围与正式名单。">
+  <meta name="theme-color" content="#f3f3f3">
+  <title>值日安排 · 班级值日与远程管理</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f6cbd'/%3E%3Cpath d='M7 11h18M7 16h10M7 21h6M18 20.5l3 3 5-6' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <script>
+    (()=>{try{const t=localStorage.getItem('duty-theme');const d=t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.dataset.theme='dark';}catch{}})();
+  </script>
+<link rel="stylesheet" href="site.css?v=2.0.4.4">
+<script defer src="site.js?v=2.0.4.4"></script>
+</head>
+<body>
+  <a class="skip-link" href="#home">跳到主要内容</a>
+
+  <header class="site-header" id="siteHeader">
+    <nav class="nav wrap" aria-label="主导航">
+      <a class="brand" href="/" aria-label="值日安排 首页">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="6" fill="currentColor"/>
+          <path d="M7 11h18M7 16h10M7 21h6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+          <path d="M18 20.5l3 3 5-6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
+        <span class="brand-text">值日安排</span>
+        <span class="brand-sub">ClassDuty</span>
+      </a>
+
+      <div class="nav-links" aria-label="页面导航">
+        <a href="#features">功能</a>
+        <a href="#guide">使用流程</a>
+        <a href="#security">安全</a>
+        <a href="#changelog">更新日志</a>
+        <a href="#download">下载</a>
+      </div>
+
+      <div class="nav-actions">
+        <button id="theme" class="btn btn-ghost btn-sm theme-btn" type="button" aria-label="切换深色或浅色外观" aria-pressed="false">
+          <svg class="ico-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M15.7 4.3l-1.6 1.6M5.9 14.1l-1.6 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg class="ico-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 11.6A7 7 0 1 1 8.4 3.5a5.4 5.4 0 0 0 8.1 8.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <span id="themeLabel">深色</span>
+        </button>
+        <button id="center" class="btn btn-ghost btn-sm" type="button" hidden>用户中心</button>
+        <button id="access" class="btn btn-primary btn-sm" type="button">登录控制台</button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="home">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">班级值日管理 · 桌面端 + 网页控制台</p>
+          <h1>班级值日，<br><em>清晰到每一天。</em></h1>
+          <p class="lede">值日安排是一款面向教室大屏的班级值日软件：把每天的教室与清洁区分工清楚展示，临时请假可在手机网页上调整当班成员，电脑确认后生效。日常排班保存在本机，断网也能正常换组。</p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.4-win-x64.exe">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 13.2h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              下载 Windows 版 V2.0.4
+            </a>
+            <button id="start" class="btn btn-secondary btn-lg" type="button">登录控制台
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10M8.5 3.8L12.7 8l-4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <p class="hero-fine">Windows 10 / 11 x64 · 日常排班无需登录 · 远程管理需自行部署网站并完成配对</p>
+          <dl class="hero-facts">
+            <div><dt>约 15 秒</dt><dd>设备主动同步周期</dd></div>
+            <div><dt>5 分钟</dt><dd>一次性配对码有效</dd></div>
+            <div><dt>0 个</dt><dd>需开放的入站端口</dd></div>
+          </dl>
+        </div>
+
+        <div class="hero-visual">
+          <div class="console-window" aria-hidden="true">
+            <div class="cw-top">
+              <svg class="brand-mark" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="currentColor"/><path d="M7 11h18M7 16h10M7 21h6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M18 20.5l3 3 5-6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+              <span class="cw-top-title">值日安排 · 网页控制台</span>
+              <span class="cw-top-meta"><i class="cw-dot"></i>已登录 · 界面示意</span>
+            </div>
+            <div class="cw-body">
+              <aside class="cw-side">
+                <span class="cw-side-label">控制台</span>
+                <span class="cw-side-item is-active">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="8.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 13.2h5M8 11.2v2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                  教室设备
+                </span>
+                <span class="cw-side-item">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                  正式名单
+                </span>
+                <span class="cw-side-item">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 4.2h9.6a1 1 0 0 1 1 1v5.2a1 1 0 0 1-1 1H8l-2.8 2v-2H3.2a1 1 0 0 1-1-1V5.2a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                  问题反馈
+                </span>
+                <span class="cw-side-item">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.6" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.4 13.2c.5-2.3 2.3-3.6 4.6-3.6s4.1 1.3 4.6 3.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                  用户中心
+                </span>
+                <span class="cw-side-foot">远程管理仅覆盖名单、显示范围与管理界面访问。</span>
+              </aside>
+              <div class="cw-main">
+                <div class="cw-head">
+                  <h3>教室设备</h3>
+                  <div class="cw-head-actions"><span class="cw-btn">已有软件 · 配对</span><span class="cw-btn is-primary">＋ 新建设备</span></div>
+                </div>
+                <div class="cw-notice">电脑约每 15 秒同步一次，操作需等待设备确认。</div>
+                <div class="cw-device">
+                  <div class="cw-device-head"><strong>高一（3）班 · 教室电脑</strong><span class="cw-status"><i></i>在线</span></div>
+                  <div class="cw-chips"><span class="cw-chip">显示范围 · 两处</span><span class="cw-chip">设置权限 · 沿用本机设置</span></div>
+                  <div class="cw-group">
+                    <div class="cw-group-info"><strong>教室 · 第 6 组 <em class="cw-tag">临时</em></strong><span>陈一诺　李思远　周可欣　王梓涵</span></div>
+                    <div class="cw-group-ops"><span class="cw-mini-btn">临时换人</span><span class="cw-mini-btn">恢复名单</span></div>
+                  </div>
+                  <div class="cw-group">
+                    <div class="cw-group-info"><strong>清洁区 · 第 3 组</strong><span>赵明轩　孙悦然　吴嘉禾</span></div>
+                    <div class="cw-group-ops"><span class="cw-mini-btn">临时换人</span></div>
+                  </div>
+                  <div class="cw-actions"><strong>换组</strong><span class="cw-mini-btn">两处一起换组</span><span class="cw-mini-btn">教室换组</span><span class="cw-mini-btn">清洁区换组</span></div>
+                  <div class="cw-roster"><span>小组管理 · 正式名单</span><span>展开 ＋</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="cw-caption">界面示意：网页控制台中的设备、分组与远程操作（示例数据）</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="hero-strip" aria-label="产品特点">
+      <div class="wrap strip-grid">
+        <div class="strip-item">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="7" height="15" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="4.5" width="7" height="15" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h2M6 11h2M16 8h2M16 11h2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <div><strong>两处分工</strong><span>教室与清洁区各自轮换，互不打扰。</span></div>
+        </div>
+        <div class="strip-item">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l1-4.2L16.2 4.6a1.4 1.4 0 0 1 2 0l1.2 1.2a1.4 1.4 0 0 1 0 2L8.7 18.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <div><strong>临时调整</strong><span>只改本轮当班，不推翻正式名单。</span></div>
+        </div>
+        <div class="strip-item">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5a13 13 0 0 1 16 0M6.8 12.8a8.6 8.6 0 0 1 10.4 0M9.6 16.1a4.2 4.2 0 0 1 4.8 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="19.2" r="1" fill="currentColor"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <div><strong>断网可用</strong><span>日常值日保存在本机，联网只用于远程管理。</span></div>
+        </div>
+        <div class="strip-item">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7 3v5.2c0 4.2-2.8 7.5-7 8.8-4.2-1.3-7-4.6-7-8.8V6.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.8 12l2.3 2.3 4-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div><strong>授权远程</strong><span>配对后只调整名单、显示范围与管理访问。</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section features-section" id="features">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">产品功能</p>
+          <h2>为教室场景打磨的值日流程</h2>
+          <p class="section-lede">从触摸一体机到手机浏览器，界面清晰、操作直接；远程功能以授权配对和设备确认为前提。</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="7" height="15" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="4.5" width="7" height="15" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 8h2M6 11h2M16 8h2M16 11h2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <h3>双区域独立轮换</h3>
+            <p>教室与清洁区各自成组、各自换组，也可以共用一份名单。双组同时值日、并排或上下预览按需选择。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 19.5l1-4.2L16.2 4.6a1.4 1.4 0 0 1 2 0l1.2 1.2a1.4 1.4 0 0 1 0 2L8.7 18.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <h3>临时调整，不推翻正式名单</h3>
+            <p>请假、代值只在当前这一轮生效。下一次换组自动恢复正式名单；网页上的临时换人、增减成员与恢复名单同理。</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9.5a13 13 0 0 1 16 0M6.8 12.8a8.6 8.6 0 0 1 10.4 0M9.6 16.1a4.2 4.2 0 0 1 4.8 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="19.2" r="1" fill="currentColor"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <h3>断网也能正常使用</h3>
+            <p>日常排班保存在本机，断网不影响换组与显示；恢复网络后自动与网页端同步。设备离线时网页保留最后一次快照。</p>
+          </article>
+          <article class="feature-card is-wide" id="auto-group">
+            <div class="auto-card-body">
+              <div class="auto-copy">
+                <span class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <p class="feature-kicker">本机功能 · V2.0.4 新增</p>
+                <h3>自动换组</h3>
+                <p>在桌面端开启（默认关闭）。可设置每天自动换组的时间、仅周一至周五执行，以及不自动换组的日期（YYYY-MM-DD），适合节假日和调休。</p>
+                <p>仅在本程序运行时生效，错过的时间不会补换。这是本机设置，不同步到网页，网页控制台不提供该开关。</p>
+              </div>
+              <div class="auto-demo" aria-hidden="true">
+                <div class="auto-demo-title"><span>自动换组</span><span class="as-state">界面示意</span></div>
+                <div class="as-row"><span>自动换组</span><span><span class="as-toggle"></span> <span class="as-state">关</span></span></div>
+                <div class="as-row"><span>每天时间</span><code>16:20</code></div>
+                <div class="as-row"><span>仅周一至周五</span><span class="as-check">已开启</span></div>
+                <div class="as-row"><span>不自动换组的日期</span><code>2026-10-01</code></div>
+                <p class="auto-demo-note">仅本机运行时生效，错过不补换。</p>
+              </div>
+            </div>
+          </article>
+          <article class="feature-card">
+            <span class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 20h6M12 16v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <h3>大屏与触摸优先</h3>
+            <p>悬浮窗点击卡片即可换组、查看成员；支持位置锁定、鼠标穿透、置顶与 12 款外观主题。</p>
+            <div class="float-demo" aria-hidden="true">
+              <div class="fd-top"><span>教室值日</span><span>第 6 组</span></div>
+              <div class="fd-body">
+                <div class="fd-group"><span>教室</span><strong>陈一诺　李思远　周可欣　王梓涵</strong></div>
+                <div class="fd-group"><span>清洁区</span><strong>赵明轩　孙悦然　吴嘉禾</strong></div>
+              </div>
+              <div class="fd-foot"><span>点击卡片换组</span><span>V2.0.4</span></div>
+            </div>
+          </article>
+          <article class="feature-card is-half">
+            <span class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h8M17 7h3M4 12h3M11 12h9M4 17h10M19 17h1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="14.5" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="16.5" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span>
+            <h3>远程设置，边界清楚</h3>
+            <p>设备在线时，可批量调整悬浮窗、排班、外观、提醒和动画；远程设置不包含 AI 密钥、系统自启、文件和本地管理密码。</p>
+          </article>
+          <article class="feature-card is-half">
+            <span class="feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 6.5h14a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.2V16.5H5A1.5 1.5 0 0 1 3.5 15V8A1.5 1.5 0 0 1 5 6.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 10.5h8M8 13h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <h3>私密的反馈通道</h3>
+            <p>Bug 工单仅你与站点处理人员可见，不自动公开到 GitHub，也无需上传任何名单。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section guide-section" id="guide">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">使用流程</p>
+          <h2>三步完成远程管理</h2>
+          <p class="section-lede">桌面端负责日常排班，网页端只做远程调整。两者通过一次性配对码安全连接。</p>
+        </div>
+        <div class="steps">
+          <article class="step-card">
+            <span class="step-num">01</span>
+            <p class="step-kicker">桌面端</p>
+            <h3>在教室电脑上排班</h3>
+            <p>粘贴名单，选择共用或独立分组。悬浮窗可同时展示两组，日常排班与换组无需登录。</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">02</span>
+            <p class="step-kicker">设备连接</p>
+            <h3>用配对码连接设备</h3>
+            <p>登录后生成一次性配对码。在电脑的「设置 → 系统 → 官网与远程管理」中粘贴，核对网址并保存恢复码。</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">03</span>
+            <p class="step-kicker">远程管理</p>
+            <h3>只调整这一轮</h3>
+            <p>在网页上替换或增减当班成员。该区域换组时自动恢复原名单，另一处照常值日；看到「已应用」才代表设备确认。</p>
+          </article>
+        </div>
+        <p class="flow-note">电脑约每 15 秒主动同步一次，网页每 8 秒刷新；离线超过约 60 秒停止下发新操作，待处理操作 90 秒后过期。</p>
+      </div>
+    </section>
+
+    <section class="section security-section" id="security">
+      <div class="wrap">
+        <div class="security-panel">
+          <div class="security-head">
+            <p class="eyebrow">安全与权限边界</p>
+            <h2>默认收紧的安全边界</h2>
+            <p>远程管理只覆盖应用内的名单、显示范围与管理界面访问，不提供电脑文件、命令执行或屏幕访问。</p>
+            <div class="scope-box">
+              <div class="scope-row"><b>可远程</b><span>正式小组、本轮临时调整、换组、显示范围、管理界面访问权限</span></div>
+              <div class="scope-row"><b>不提供</b><span>文件访问、命令执行、屏幕查看；远程设置不包含 AI 密钥、系统自启与本地管理密码</span></div>
+            </div>
+          </div>
+          <ul class="security-list">
+            <li><strong>HTTPS 全程加密</strong><span>仅接受来自本站域名的请求</span></li>
+            <li><strong>HMAC-SHA256 签名</strong><span>设备凭证与配对码只保存摘要</span></li>
+            <li><strong>PBKDF2-SHA256</strong><span>设备管理密码加盐存储、不存明文</span></li>
+            <li><strong>一次性配对码</strong><span>5 分钟有效，重新生成即作废旧码</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section changelog-section" id="changelog">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">更新日志</p>
+          <h2>V2.0.4 更新</h2>
+          <p class="section-lede">当前版本保持 V2.0.4。以下为本版桌面端与官网的更新说明。</p>
+        </div>
+        <article class="release">
+          <div class="release-meta">
+            <span class="release-version">V2.0.4</span>
+            <span class="release-tag">当前版本</span>
+            <span class="release-date">Windows 10 / 11 x64</span>
+          </div>
+          <div class="release-body">
+            <h3>桌面端</h3>
+            <ul>
+              <li><strong>新增「自动换组」</strong>：默认关闭；可设置每天时间、仅周一至周五，以及不自动换组的日期（YYYY-MM-DD，适合节假日、调休）。仅在本程序运行时生效，错过不补换。</li>
+              <li>自动换组是本机功能，不随网页同步；网页控制台不提供开关。</li>
+              <li>保留双区域独立轮换、临时调整与正式名单、触摸换组、12 款悬浮窗主题与本机提醒。</li>
+            </ul>
+            <h3>官网与网页控制台</h3>
+            <ul>
+              <li><strong>新增「仅网页换组」</strong>：设备卡片「应用设置 → 换组权限」开启后，本机按钮、下拉选组、悬浮窗/托盘与自动换组都会暂停，只能从网页控制台切换小组；关闭后恢复。</li>
+              <li><strong>修复站长后台进入问题</strong>：已登录站长打开 <code>/admin.html</code> 时首次会话握手不再被 CSRF 拦截，可以正常进入备份与更新页面。</li>
+              <li>官网按方案 A「管理台」重构：浅灰白背景、白色表面、系统蓝强调与更克制的排版；统一登录注册、用户中心、设备控制台、远程设置与工单样式。</li>
+              <li>控制台将临时换人改为行内编辑，正式名单与远程设置改为侧栏，减少弹窗切换；深色模式与手机端同步适配。</li>
+              <li>后端接口与权限边界不变：网页只调整名单、显示范围与管理界面访问，不提供文件、命令或屏幕控制。</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section download-section" id="download">
+      <div class="wrap">
+        <div class="download-panel">
+          <div class="download-copy">
+            <p class="eyebrow">下载</p>
+            <h2>把值日安排装进教室电脑</h2>
+            <p>适用于 Windows 10 / 11 x64，支持触摸一体机。安装后首次启动即可排班，无需登录；远程管理需登录网页并完成配对。</p>
+            <div class="download-facts">
+              <div><b>V2.0.4</b>当前版本</div>
+              <div><b>Windows x64</b>Windows 10 / 11</div>
+              <div><b>SHA-256</b>安装命令校验安装包</div>
+            </div>
+          </div>
+          <div class="download-actions">
+            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.4-win-x64.exe">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 13.2h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              下载 Windows 安装包
+            </a>
+            <a class="btn btn-secondary btn-lg" href="#guide">查看使用说明</a>
+          </div>
+          <p class="download-fine">安装包随部署包发布，请从你信任的站点下载。在网页控制台新建设备后，可按页面给出的 CMD 命令下载并核对 SHA-256 再安装；已安装软件的电脑可直接使用配对码连接。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <main class="wrap console" id="desk" hidden>
+    <div class="console-shell">
+      <aside class="console-side" aria-label="控制台导航">
+        <p class="side-title">控制台</p>
+        <nav class="side-nav">
+          <a class="side-link is-active" href="#desk" aria-current="page">教室设备</a>
+          <button class="side-link" id="sideCenter" type="button">用户中心</button>
+          <button class="side-link" id="sideFeedback" type="button">问题反馈</button>
+        </nav>
+        <p class="side-note">远程管理只覆盖名单、显示范围与管理界面访问，不提供文件或命令执行。</p>
+      </aside>
+      <div class="console-main">
+        <div class="console-head">
+          <div>
+            <p class="eyebrow">Device Console</p>
+            <h1>教室设备</h1>
+            <p class="console-sub"><span id="account"></span></p>
+          </div>
+          <div class="console-actions">
+            <button class="btn btn-secondary" id="refresh" type="button">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.5-3.7M13.5 2.6v3.2h-3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              刷新
+            </button>
+            <button class="btn btn-secondary" id="pair" type="button">已有软件 · 配对</button>
+            <button class="btn btn-primary" id="reserve" type="button">＋ 新建设备</button>
+          </div>
+        </div>
+        <p class="callout">电脑约每 15 秒同步一次。当前使用的完整小组名单和临时调整会同步到本站，包括悬浮窗隐藏的姓名。仅在获得授权后配对。</p>
+        <div id="devices" class="device-list" aria-live="polite"></div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="/" aria-label="值日安排 首页">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="6" fill="currentColor"/>
+            <path d="M7 11h18M7 16h10M7 21h6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+            <path d="M18 20.5l3 3 5-6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          </svg>
+          <span class="brand-text">值日安排</span>
+        </a>
+        <p>班级值日与设备远程管理，让每天的分工清清楚楚。</p>
+      </div>
+      <div class="footer-col">
+        <h4>产品</h4>
+        <a href="#features">功能</a>
+        <a href="#guide">使用流程</a>
+        <a href="#security">安全</a>
+        <a href="#changelog">更新日志</a>
+      </div>
+      <div class="footer-col">
+        <h4>资源</h4>
+        <a href="#download">下载 V2.0.4</a>
+        <button class="link-btn" id="feedback" type="button">提交 Bug / 查看进度</button>
+        <button class="link-btn" id="footerCenter" type="button" hidden>用户中心</button>
+      </div>
+      <div class="footer-col">
+        <h4>说明</h4>
+        <p class="footer-note">远程管理仅作用于应用内的正式小组、当前排班、显示范围与管理界面访问，不提供文件或命令执行能力。</p>
+        <p class="footer-note">自动换组为本机功能，仅在本程序运行时生效，错过不补换，不同步到网页。</p>
+      </div>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>© 2026 值日安排 · ClassDuty</span>
+      <span>V2.0.4 · PHP 8.4 · Nginx / 宝塔</span>
+    </div>
+  </footer>
+
+  <dialog id="auth" class="modal auth-modal" aria-labelledby="heading">
+    <button class="x" type="button" aria-label="关闭">×</button>
+    <div class="auth-layout">
+      <aside class="auth-aside" aria-hidden="true">
+        <div class="auth-aside-top">
+          <span class="auth-logo">
+            <svg class="brand-mark" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="currentColor"/><path d="M7 11h18M7 16h10M7 21h6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M18 20.5l3 3 5-6" stroke="var(--brand-mark-ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            值日安排 <small>网页控制台</small>
+          </span>
+          <p class="auth-aside-title">登录后，<br>在手机上管理教室设备。</p>
+          <ul class="auth-points">
+            <li>设备凭证与个人账号相互独立</li>
+            <li>配对码 5 分钟内有效且仅可使用一次</li>
+            <li>修改密码会注销其他会话与未使用配对码</li>
+          </ul>
+        </div>
+        <p class="auth-aside-foot">V2.0.4 · 仅用于班级值日管理</p>
+      </aside>
+      <div class="auth-main">
+        <p class="eyebrow">Account</p>
+        <h2 id="heading">登录控制台</h2>
+        <form id="credentials" class="form">
+          <label class="field">邮箱
+            <input type="email" id="email" required autocomplete="email" placeholder="name@example.com" inputmode="email" autocapitalize="off" spellcheck="false">
+          </label>
+          <label class="field">密码
+            <input type="password" id="password" required autocomplete="current-password">
+          </label>
+          <section id="extra" hidden>
+            <div id="captcha" class="captcha-slot"></div>
+            <label class="field">邮箱验证码
+              <div class="input-group">
+                <input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位数字">
+                <button type="button" class="btn btn-secondary" id="send">发送验证码</button>
+              </div>
+            </label>
+            <p class="hint">验证码与当前浏览器会话绑定，10 分钟内有效，最多尝试 5 次。</p>
+          </section>
+          <button id="submit" class="btn btn-primary btn-block btn-lg" type="submit">登录</button>
+        </form>
+        <button id="toggle" class="link-btn" type="button">注册新账号</button>
+        <p class="fineprint">仅用于班级值日管理。请勿在公共电脑上保持登录状态。</p>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="profile" class="modal" aria-labelledby="profileHeading">
+    <button class="x" type="button" aria-label="关闭">×</button>
+    <header class="modal-head">
+      <p class="eyebrow">Account</p>
+      <h2 id="profileHeading">用户中心</h2>
+    </header>
+    <div class="profile-id">
+      <span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 20c.8-3.6 3.6-5.6 7.2-5.6s6.4 2 7.2 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+      <div>
+        <strong id="identity"></strong>
+        <p id="stats" class="muted"></p>
+      </div>
+    </div>
+    <form id="nameForm" class="inline-form">
+      <label class="field">显示昵称
+        <input id="nickname" maxlength="40" placeholder="例如 班主任" autocomplete="nickname">
+      </label>
+      <button class="btn btn-secondary" type="submit">保存昵称</button>
+    </form>
+    <details class="pass-box">
+      <summary>修改登录密码</summary>
+      <form id="passForm" class="form">
+        <label class="field">原密码
+          <input id="oldPass" type="password" required autocomplete="current-password">
+        </label>
+        <label class="field">新密码
+          <input id="newPass" type="password" required minlength="10" autocomplete="new-password" placeholder="至少 10 个字符">
+        </label>
+        <p class="hint">修改后，其他登录会话和未使用的配对码将失效，已配对设备保留。</p>
+        <button class="btn btn-primary" type="submit">确认修改</button>
+      </form>
+    </details>
+    <div class="profile-actions">
+      <button class="btn btn-secondary btn-block" id="profileFeedback" type="button">提交 Bug / 查看进度</button>
+      <button class="btn btn-ghost btn-block" id="profileTheme" type="button"><span id="profileThemeLabel">切换为浅色外观</span></button>
+    </div>
+  </dialog>
+
+  <dialog id="reports" class="modal modal-wide" aria-labelledby="reportsHeading">
+    <button class="x" type="button" aria-label="关闭">×</button>
+    <header class="modal-head">
+      <p class="eyebrow">Support</p>
+      <h2 id="reportsHeading">问题反馈</h2>
+      <p class="modal-lede">仅你和站点处理人员可见。请勿填写学生姓名、密码或配对码。</p>
+    </header>
+    <form id="reportForm" class="form report-form">
+      <div class="form-row">
+        <label class="field field-grow">简要标题
+          <input id="bugTitle" required maxlength="100" placeholder="用一句话描述问题">
+        </label>
+        <label class="field field-ver">版本 / 平台
+          <input id="bugVersion" maxlength="40" placeholder="Windows 11 · V2.0.4">
+        </label>
+      </div>
+      <label class="field">问题描述
+        <textarea id="bugText" maxlength="3000" required placeholder="复现步骤、预期结果和实际表现"></textarea>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">提交 Bug</button>
+      </div>
+    </form>
+    <div class="ticket-section">
+      <h3 id="reportHeading" class="subhead">我的反馈</h3>
+      <div id="tickets" class="ticket-list" aria-live="polite"></div>
+    </div>
+  </dialog>
+
+  <dialog id="groupEditor" class="modal drawer" aria-labelledby="groupTitle">
+    <button class="x" type="button" aria-label="关闭">×</button>
+    <header class="modal-head">
+      <p class="eyebrow">Roster</p>
+      <h2 id="groupTitle"></h2>
+    </header>
+    <form id="groupForm" class="form">
+      <label class="field">小组名称
+        <input required maxlength="60" id="groupName" placeholder="例如 第一组">
+      </label>
+      <label class="field">正式成员
+        <textarea maxlength="1000" id="groupMembers" placeholder="换行或顿号分隔"></textarea>
+      </label>
+      <p class="hint">此操作会修改电脑中的正式名单。本轮有临时调整时，换组后显示正式名单。</p>
+      <button class="btn btn-primary" type="submit">保存正式名单</button>
+    </form>
+  </dialog>
+
+  <dialog id="deviceForm" class="modal drawer" aria-labelledby="deviceTitle">
+    <button class="x" type="button" aria-label="关闭">×</button>
+    <header class="modal-head">
+      <p class="eyebrow">Device</p>
+      <h2 id="deviceTitle"></h2>
+    </header>
+    <form id="deviceEdit"><div id="deviceFields"></div>
+      <button class="btn btn-primary btn-block" id="deviceSave">保存到电脑</button>
+    </form>
+  </dialog>
+
+  <dialog id="pairing" class="modal" aria-labelledby="pairingHeading">
+    <button class="x" type="button" aria-label="关闭">×</button>
+    <header class="modal-head">
+      <p class="eyebrow">Pairing</p>
+      <h2 id="pairingHeading">连接新设备</h2>
+      <p class="modal-lede">配对码 5 分钟内有效，仅可使用一次。请勿转发或作为网址打开。生成新码后旧码失效。</p>
+    </header>
+    <section id="quickInstall" hidden>
+      <p>在教室电脑的 CMD 中运行下方命令。将下载并校验安装包，全新安装会使用默认目录，不开启自启。完成后请手动确认配对。</p>
+      <textarea id="installCmd" readonly spellcheck="false" aria-label="安装命令"></textarea>
+      <button id="copyCmd" type="button" class="btn btn-secondary">复制安装命令</button>
+    </section>
+    <label class="field">一次性配对码
+      <textarea readonly id="paircode" class="code-area" spellcheck="false"></textarea>
+    </label>
+    <button id="copy" class="btn btn-primary btn-block btn-lg" type="button">复制配对码</button>
+  </dialog>
+
+  <dialog id="editor" class="modal" aria-labelledby="editTitle">
+    <button class="x" type="button" aria-label="关闭">×</button>
+    <header class="modal-head">
+      <p class="eyebrow">Remote Command</p>
+      <h2 id="editTitle"></h2>
+    </header>
+    <form id="editForm" class="form">
+      <label class="field" id="field"></label>
+      <p id="explain" class="hint"></p>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">确认提交</button>
+    </form>
+  </dialog>
+
+  <output role="status" hidden id="notice"></output>
+</body>
+</html>

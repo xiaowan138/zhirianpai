@@ -152,7 +152,9 @@ def default_settings() -> Dict[str, Any]:
         "cleaning_direction": "forward",
         "autostart": False,
         "float_switch_locked": False,
+        "position_locked": False,
         "click_through": False,
+        "web_only_switch": False,        # 仅网页可换组：禁用本机手动换组并暂停自动换组
         "menu_shortcut": "Ctrl+Alt+D",
         # 密码
         "lock_scope": "admin",        # admin / admin_switch / all
@@ -235,6 +237,13 @@ class Store(QObject):
             if not isinstance(raw, dict) or not isinstance(raw.get("groups"), list) or not raw["groups"]:
                 raise ValueError("名单数据格式不正确")
             self.state = self._normalize(raw)
+            # Local round adjustments are deliberately excluded from transfers.
+            pending = raw.get("temporary", {})
+            if isinstance(pending, dict):
+                self.state["temporary"] = {k: {g: m for g, m in entries.items()
+                    if isinstance(m, str)} for k, entries in pending.items()
+                    if k in ("classroom", "cleaning") and isinstance(entries, dict)}
+            self.state["web_receipt"] = raw.get("web_receipt", "")
         except FileNotFoundError:
             self.state = default_state()
         except Exception as e:
@@ -259,7 +268,7 @@ class Store(QObject):
                 self.save_failed.emit(f"更改尚未保存到磁盘。\n{e}")
             return False
 
-    def replace_roster(self, candidate):
+    def replace_roster(self, candidate, *, web_receipt=None, keep_round=False):
         """Back up the previous roster without passwords or model settings."""
         previous = self.state
         if self.has_custom_roster:
@@ -277,6 +286,9 @@ class Store(QObject):
                         os.remove(path)
             except OSError:
                 return False, "无法备份现有名单，未执行替换。"
+        if web_receipt is None and not keep_round:
+            candidate.pop("temporary", None)
+        candidate["web_receipt"] = web_receipt or previous.get("web_receipt", "")
         self.state = candidate
         if not self.save():
             self.state = previous
@@ -286,6 +298,9 @@ class Store(QObject):
 
     def _normalize(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         st = default_state()
+        if isinstance(raw, dict) and isinstance(raw.get('bench'), dict):
+            st['bench'] = {k:list(v) for k,v in raw['bench'].items() if k in ('groups','q_groups')
+                           and isinstance(v,list) and all(isinstance(n,str) for n in v)}
         if not isinstance(raw, dict):
             return st
         # 分组
@@ -442,10 +457,10 @@ class Store(QObject):
         self.touch()
 
     def current_classroom(self) -> Optional[Dict[str, Any]]:
-        return self.group_by_id(self.state["current"].get("classroom"), "classroom")
+        return self.effective("classroom", self._group_at("classroom", 0))
 
     def current_cleaning(self) -> Optional[Dict[str, Any]]:
-        return self.group_by_id(self.state["current"].get("cleaning"), "cleaning")
+        return self.effective("cleaning", self._group_at("cleaning", 0))
 
     def next_group(self, kind: str = "classroom") -> Optional[Dict[str, Any]]:
         return self._group_at(kind, self.group_count(kind))
@@ -466,7 +481,28 @@ class Store(QObject):
         if kind not in self.visible_kinds or not self.groups_for(kind):
             return []
         count = self.group_count(kind)
-        return [self._group_at(kind, step * count + i) for i in range(count)]
+        groups = [self._group_at(kind, step * count + i) for i in range(count)]
+        return groups if step else [self.effective(kind, group) for group in groups]
+
+    def effective(self, kind, group):
+        changes = self.state.get("temporary", {}).get(kind, {})
+        if group and group["id"] in changes:
+            return dict(group, members=changes[group["id"]], temporary=True)
+        return group
+
+    def adjust_round(self, kind, gid, text):
+        if kind not in self.visible_kinds or gid not in [g["id"] for g in self.duty_at(kind)]:
+            raise ValueError("当前小组已变化，请重新选择。")
+        changes = self.state.setdefault("temporary", {}).setdefault(kind, {})
+        if text is None:
+            changes.pop(gid, None)
+        else:
+            if not isinstance(text, str) or len(text) > 1000 or any(c in text for c in '<>'):
+                raise ValueError("请填写不超过 1000 字的纯文本名单。")
+            changes[gid] = members_text(split_members(text))
+        if not changes:
+            self.state["temporary"].pop(kind, None)
+        self.touch()
 
     def _direction(self, kind):
         return -1 if (kind == "cleaning" and self.group_mode == "shared"
@@ -492,6 +528,8 @@ class Store(QObject):
 
     def dual_groups(self) -> List[Dict[str, Any]]:
         """双组模式下要显示的两组（不足两个时返回一个）"""
+        if self.paired:
+            return self.classroom_at()
         out = [g for g in (self.current_classroom(), self._group_at("classroom", 1)) if g]
         seen, uniq = set(), []
         for g in out:
@@ -505,19 +543,28 @@ class Store(QObject):
         return elapsed_text(self.state.get("last_switch", ""))
 
     # -------------------------------------------------- 轮换
-    def advance(self, kind: str = "both") -> bool:
-        """kind: both / classroom / cleaning"""
+    def advance(self, kind: str = "both", _from_web: bool = False) -> bool:
+        """kind: both / classroom / cleaning
+
+        ``web_only_switch`` 开启时，本机换组一律拒绝；网页下发的换组走
+        :meth:`advance_from_web`。自动换组服务也会暂停。
+        """
+        if self.web_only_switch and not _from_web:
+            return False
         import time
         now = time.monotonic()
         if now - self._advance_lock < ADVANCE_COOLDOWN:
             return False
         before = copy.deepcopy(self.state["current"])
+        restored = False
         for pool in self.visible_kinds:
             if kind in ("both", pool):
+                if self.state.get("temporary", {}).pop(pool, None):
+                    restored = True
                 group = self.next_group(pool)
                 if group:
                     self.state["current"][pool] = group["id"]
-        if before == self.state["current"]:
+        if not restored and before == self.state["current"]:
             return False
         self._advance_lock = now
         self.state["last_switch"] = now_iso()
@@ -525,12 +572,19 @@ class Store(QObject):
         self.touch()
         return True
 
+    def advance_from_web(self, kind: str = "both") -> bool:
+        """仅网页控制台下发的换组：不受 ``web_only_switch`` 限制。"""
+        return self.advance(kind, _from_web=True)
+
     def set_current(self, kind: str, gid: str) -> None:
+        if self.web_only_switch:
+            return
         if kind not in self.visible_kinds:
             return
         before = copy.deepcopy(self.state["current"])
         if self.state["current"].get(kind) == gid or not self.group_by_id(gid, kind):
             return
+        self.state.get("temporary", {}).pop(kind, None)
         self.state["current"][kind] = gid
         self.state["last_switch"] = now_iso()
         self._record(before, "manual_" + kind)
@@ -582,6 +636,9 @@ class Store(QObject):
         lst = self._list_for(target)
         if len(lst) <= 1:
             return
+        for kind in ("classroom", "cleaning"):
+            if self.groups_for(kind) is lst:
+                self.state.get("temporary", {}).get(kind, {}).pop(gid, None)
         self.state[self._group_key(target)] = [g for g in lst if g["id"] != gid]
         self._fix_current(self.state)
         self.touch()
@@ -616,6 +673,8 @@ class Store(QObject):
     def set_group_mode(self, mode: str) -> None:
         if mode not in GROUP_MODES:
             return
+        if mode != self.group_mode:
+            self.state.get("temporary", {}).pop("cleaning", None)
         self.settings["group_mode"] = mode
         if mode == "separate" and not self.state["q_groups"]:
             self.state["q_groups"] = copy.deepcopy(self.state["groups"])
@@ -703,6 +762,8 @@ class Store(QObject):
             return 0
         key = self._group_key(target)
         candidate = copy.deepcopy(self.state)
+        if replace:
+            candidate.get("bench", {}).pop(key, None)
         existing = [] if replace else candidate[key]
         for i, group in enumerate(created, len(existing) + 1):
             group["name"] = f"第{i}组"
@@ -763,7 +824,7 @@ class Store(QObject):
         self.touch()
 
     # -------------------------------------------------- 导入导出
-    EXPORT_KEYS = ("version", "groups", "q_groups", "areas", "current",
+    EXPORT_KEYS = ("bench", "version", "groups", "q_groups", "areas", "current",
                    "last_switch", "settings", "history")
 
     def export_to(self, path: str) -> Tuple[bool, str]:
@@ -865,6 +926,10 @@ class Store(QObject):
     @property
     def float_switch_locked(self) -> bool:
         return bool(self.settings.get("float_switch_locked", False))
+
+    @property
+    def web_only_switch(self) -> bool:
+        return bool(self.settings.get("web_only_switch", False))
 
     @property
     def last_switch_text(self) -> str:

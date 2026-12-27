@@ -11,6 +11,11 @@ from .data import split_members
 
 def blocked_query(store, question):
     compact = re.sub(r"\s+", "", question)
+    for pool in store.state.get('temporary', {}).values():
+        if any(n in compact for text in pool.values() for n in split_members(text)):
+            return True
+    if any(n in compact for names in store.state.get('bench', {}).values() for n in names if n):
+        return True
     for group in (*store.groups, *store.cleaning_groups):
         if any(name in compact for name in split_members(group.get("members", "")) if name):
             return True

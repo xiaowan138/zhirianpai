@@ -184,7 +184,10 @@ class InstallerWindow(QDialog):
             bottom.addWidget(item)
         layout.addWidget(self.footer)
         self.setFixedSize(600, 420)
-        if upgrade:
+        self.quick = '--connect' in sys.argv and not self.existing and '--self-test' not in sys.argv
+        if self.quick:
+            self.ck_autostart.setChecked(False)
+        if upgrade or self.quick:
             QTimer.singleShot(0, self._start_install)
 
     def _heading(self, title, subtitle):
@@ -365,7 +368,7 @@ class InstallerWindow(QDialog):
             self._failed(job.error)
             return
         self._unlock()
-        if self.upgrade:
+        if self.upgrade or self.quick:
             self._finish()
             return
         self.lb_done.setText(str(self.root))
@@ -391,7 +394,10 @@ class InstallerWindow(QDialog):
     def _finish(self):
         if self.ck_run.isChecked():
             try:
-                state.spawn_executable([self.root / APP_EXE])
+                args = [self.root / APP_EXE]
+                if '--connect' in sys.argv:
+                    args.append('--connect')
+                state.spawn_executable(args)
             except OSError as exc:
                 QMessageBox.warning(self, "无法启动值日安排", str(exc))
                 if self.upgrade:

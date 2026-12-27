@@ -514,7 +514,7 @@ class TouchTapForwarder(QObject):
             if self._role == "move":
                 if not self._moved and delta.manhattanLength() > 4:
                     self._moved = True
-                if self._moved and self._window is not None:
+                if self._moved and self._window is not None and not self._window.property("position_locked"):
                     self._window.move(self._window_pos + delta.toPoint())
             elif self._role == "resize":
                 if self._window is not None and self._window_size is not None:

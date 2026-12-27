@@ -8,7 +8,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>DutyIsland.V2.Plugin</AssemblyName>
     <RootNamespace>DutyIsland.Plugin</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <ClassIslandPluginSdkVersion>2.0.4</ClassIslandPluginSdkVersion>
   </PropertyGroup>
 

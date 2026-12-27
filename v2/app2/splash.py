@@ -2,11 +2,11 @@
 """开机动画：程序启动时的一张淡入淡出封面
 
 不是启动画面式的「进度条 + 大字」，而是安静地亮一下：
-深蓝底 → 值日册图标轻描出来 → 两行字浮上来 → 整体淡出。
+浅灰白底 → 值日册图标轻描出来 → 两行字浮上来 → 整体淡出。
 时长约 1.1 秒，可以点任意处跳过；设置里 anim_splash 关掉就完全不出现。
 
-刻意避开常见 AI 风：没有渐变光晕、没有网格线、没有飘动粒子，
-只用一支笔的描线感。
+方案 A 的 Fluent 管理台配色：中性灰白、系统蓝 #0f6cbd、细边卡片；
+没有渐变光晕、没有网格线、没有飘动粒子，只用一支笔的描线感。
 """
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ from PySide6.QtGui import (QColor, QFont, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtWidgets import QWidget
 
-BG_TOP = QColor("#1b2438")
-BG_BOTTOM = QColor("#131a2b")
-INK = QColor("#eaf0ff")
-SUB = QColor("#93a3c4")
-ACCENT = QColor("#e0705a")
+BG_TOP = QColor("#ffffff")
+BG_BOTTOM = QColor("#f3f3f3")
+INK = QColor("#1f1f1f")
+SUB = QColor("#616161")
+ACCENT = QColor("#0f6cbd")
 
 
 class SplashScreen(QWidget):
@@ -144,9 +144,11 @@ class SplashScreen(QWidget):
         w, h = self.width(), self.height()
         p.setPen(Qt.NoPen)
         p.setBrush(BG_TOP)
-        p.drawRoundedRect(QRectF(0, 0, w, h), 18, 18)
-        p.setBrush(BG_BOTTOM)
-        p.drawRoundedRect(QRectF(0, h * 0.55, w, h * 0.45), 0, 0)
+        p.drawRoundedRect(QRectF(0, 0, w, h), 12, 12)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor("#d5dbe2"), 1))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 12, 12)
+        p.setPen(Qt.NoPen)
 
         # ---- 值日册：用描边一点点长出来
         icon_w = 78.0
@@ -159,7 +161,7 @@ class SplashScreen(QWidget):
 
         prog = self._progress
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(250, 247, 239, int(240 * min(1.0, prog * 1.5))))
+        p.setBrush(QColor(243, 248, 253, int(255 * min(1.0, prog * 1.5))))
         p.drawRoundedRect(QRectF(2, 2, 92, 92), 10, 10)
 
         # 手绘描边：按进度逐点显现
@@ -170,11 +172,11 @@ class SplashScreen(QWidget):
             p.setPen(QPen(QColor(43, 43, 43, a), rr))
             p.drawPoint(QPointF(6 + dx, 6 + dy))
 
-        # 红点（装订）
+        # 蓝点（装订）
         if prog > 0.30:
             t = min(1.0, (prog - 0.30) / 0.25)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(224, 112, 90, int(235 * t)))
+            p.setBrush(QColor(ACCENT.red(), ACCENT.green(), ACCENT.blue(), int(235 * t)))
             r = 7.0 * (0.6 + 0.4 * t)
             p.drawEllipse(QPointF(24, 30), r, r)
 
@@ -211,7 +213,7 @@ class SplashScreen(QWidget):
         # ---- 底部一条极细的笔痕（进度感，但不是进度条）
         if prog > 0.15:
             t = min(1.0, (prog - 0.15) / 0.7)
-            p.setPen(QPen(QColor(255, 255, 255, 26), 1.0))
+            p.setPen(QPen(QColor(31, 31, 31, 26), 1.0))
             y = h - 34
             p.drawLine(QPointF(w / 2 - 60, y), QPointF(w / 2 - 60 + 120 * t, y))
         p.end()

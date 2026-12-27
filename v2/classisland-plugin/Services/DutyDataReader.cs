@@ -120,6 +120,14 @@ public static class DutyDataReader
         var classroomId = ReadString(current, "classroom");
         var sharedCleaningId = ReadString(current, "cleaning");
 
+        DutyGroup Effective(string key, DutyGroup group)
+        {
+            if (root.TryGetProperty("temporary", out var temp) && temp.ValueKind == JsonValueKind.Object &&
+                temp.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Object &&
+                list.TryGetProperty(group.Id, out var value) && value.ValueKind == JsonValueKind.String)
+                return group with { Members = value.GetString() ?? "" };
+            return group;
+        }
         var classroom = FindGroup(groups, classroomId) ?? groups[0];
         DutyGroup? cleaning = null;
         if (showCleaning)
@@ -132,8 +140,9 @@ public static class DutyDataReader
                 var step = groupMode == "shared" && ReadString(settings, "cleaning_direction") == "reverse" ? -1 : 1;
                 var second = pool[(Array.IndexOf(pool, cleaning) + step + pool.Length) % pool.Length];
                 cleaning = new DutyGroup(cleaning.Id, $"{cleaning.DisplayName}、{second.DisplayName}",
-                    $"{cleaning.Members}、{second.Members}");
+                    $"{Effective("cleaning", cleaning).Members}、{Effective("cleaning", second).Members}");
             }
+            else cleaning = Effective("cleaning", cleaning);
         }
 
         if (groups.Length > 1 && ReadString(settings, "layout") == "dual" &&
@@ -141,8 +150,9 @@ public static class DutyDataReader
         {
             var second = groups[(Array.IndexOf(groups, classroom) + 1) % groups.Length];
             classroom = new DutyGroup(classroom.Id, $"{classroom.DisplayName}、{second.DisplayName}",
-                $"{classroom.Members}、{second.Members}");
+                $"{Effective("classroom", classroom).Members}、{Effective("classroom", second).Members}");
         }
+        else classroom = Effective("classroom", classroom);
 
         return new DutySnapshot
         {

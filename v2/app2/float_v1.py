@@ -14,7 +14,7 @@ from PySide6.QtGui import (QAction, QColor, QFont, QImage, QLinearGradient, QPai
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel,
     QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea, QSizePolicy,
-    QVBoxLayout, QWidget,
+    QToolTip, QVBoxLayout, QWidget,
 )
 
 from .data import Store, app_dir, split_members
@@ -41,6 +41,10 @@ class DragBar(QWidget):
         self.setCursor(Qt.OpenHandCursor)
 
     def mousePressEvent(self, e):
+        if self.window().property("position_locked"):
+            self._press = None
+            e.accept()
+            return
         if e.button() != Qt.LeftButton:
             return super().mousePressEvent(e)
         self._press = e.globalPosition().toPoint()
@@ -56,7 +60,7 @@ class DragBar(QWidget):
         e.accept()
 
     def mouseMoveEvent(self, e):
-        if self._press is None or not (e.buttons() & Qt.LeftButton):
+        if self.window().property("position_locked") or self._press is None or not (e.buttons() & Qt.LeftButton):
             return super().mouseMoveEvent(e)
         delta = e.globalPosition().toPoint() - self._press
         if delta.manhattanLength() > 2:
@@ -65,7 +69,7 @@ class DragBar(QWidget):
 
     def mouseReleaseEvent(self, e):
         self._press = None
-        self.setCursor(Qt.OpenHandCursor)
+        self.setCursor(Qt.ArrowCursor if self.window().property("position_locked") else Qt.OpenHandCursor)
         super().mouseReleaseEvent(e)
 
 
@@ -85,7 +89,17 @@ class ResizeHandle(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        pen = QPen(QColor(255, 255, 255, 95))
+        col = QColor(255, 255, 255, 95)
+        store = getattr(self.window(), "store", None)
+        if store is not None:
+            try:
+                skin = theme.get(store.settings.get("skin"))
+                if skin.kind == "fluent":
+                    col = QColor(skin.sub)
+                    col.setAlpha(170)
+            except Exception:
+                pass
+        pen = QPen(col)
         pen.setWidth(2)
         pen.setCapStyle(Qt.RoundCap)
         p.setPen(pen)
@@ -219,39 +233,45 @@ class QuickGroupPopup(QFrame):
         self.setObjectName("quickGroupPopup")
         self.setStyleSheet("""
             QFrame#quickGroupPopup {
-                background: #1c2438;
-                border: 1px solid rgba(255,255,255,0.14);
-                border-radius: 14px;
+                background: #FFFFFF;
+                border: 1px solid #D0D5DD;
+                border-radius: 8px;
             }
-            QLabel { color: #eef2ff; background: transparent; }
-            QLabel#qHint { color: #9aa6c8; font-size: 12px; }
+            QLabel { color: #1F1F1F; background: transparent; }
+            QLabel#qHint { color: #616161; font-size: 12px; }
             QListWidget {
                 background: transparent; border: none;
-                color: #eef2ff; font-size: 14px; outline: none;
+                color: #1F1F1F; font-size: 14px; outline: none;
             }
             QListWidget::item {
-                background: rgba(255,255,255,0.05);
-                border-radius: 9px;
+                background: #FAFAFA;
+                border: 1px solid #ECECEC;
+                border-radius: 6px;
                 padding: 7px 10px;
                 margin: 2px 0;
                 min-height: 44px;
             }
             QListWidget::item:selected {
-                background: rgba(79,140,255,0.30);
+                background: #EBF3FC;
+                border-color: #C7DFF3;
+                color: #0F548C;
+            }
+            QListWidget::item:hover {
+                background: #F5F8FC;
             }
             QScrollBar:vertical {
                 background: transparent; width: 6px;
             }
             QScrollBar::handle:vertical {
-                background: rgba(255,255,255,0.25); border-radius: 3px;
+                background: #C8CDD4; border-radius: 3px;
                 min-height: 24px;
             }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
             QPushButton#qClose {
                 background: transparent; border: none;
-                color: #c9d4ea; font-size: 18px; border-radius: 8px;
+                color: #424242; font-size: 18px; border-radius: 4px;
             }
-            QPushButton#qClose:hover { background: rgba(255,255,255,0.10); }
+            QPushButton#qClose:hover { background: #F0F0F0; }
         """)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 10)
@@ -299,9 +319,9 @@ class QuickGroupPopup(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setBrush(QColor("#1c2438"))
-        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
-        p.drawRoundedRect(rect, 14, 14)
+        p.setBrush(QColor("#FFFFFF"))
+        p.setPen(QPen(QColor("#D0D5DD"), 1))
+        p.drawRoundedRect(rect, 8, 8)
         p.end()
 
     def _pick(self, item):
@@ -325,27 +345,27 @@ class DirectionUnlockPopup(QFrame):
         self.setObjectName("dirLockPopup")
         self.setStyleSheet("""
             QFrame#dirLockPopup {
-                background: #1c2438;
-                border: 1px solid rgba(255,255,255,0.14);
-                border-radius: 14px;
+                background: #FFFFFF;
+                border: 1px solid #D0D5DD;
+                border-radius: 8px;
             }
-            QLabel { color: #eef2ff; background: transparent; }
-            QLabel#dHint { color: #9aa6c8; font-size: 12px; }
-            QLabel#dErr { color: #ff9aa8; font-size: 12px; }
+            QLabel { color: #1F1F1F; background: transparent; }
+            QLabel#dHint { color: #616161; font-size: 12px; }
+            QLabel#dErr { color: #B42318; font-size: 12px; }
             QPushButton {
-                background: rgba(255,255,255,0.07);
-                border: 1px solid rgba(255,255,255,0.12);
-                border-radius: 11px;
-                color: #eef2ff; font-size: 22px;
+                background: #FFFFFF;
+                border: 1px solid #D1D1D1;
+                border-radius: 6px;
+                color: #1F1F1F; font-size: 22px;
             }
-            QPushButton:hover { background: rgba(255,255,255,0.15); }
-            QPushButton:pressed { background: rgba(79,140,255,0.45); }
+            QPushButton:hover { background: #F5F5F5; border-color: #B3B3B3; }
+            QPushButton:pressed { background: #EBF3FC; border-color: #0F6CBD; }
             QPushButton#dCancel { font-size: 13px; }
             QPushButton#dClose {
                 background: transparent; border: none;
-                color: #c9d4ea; font-size: 18px; border-radius: 8px;
+                color: #424242; font-size: 18px; border-radius: 4px;
             }
-            QPushButton#dClose:hover { background: rgba(255,255,255,0.10); }
+            QPushButton#dClose:hover { background: #F0F0F0; }
         """)
         self.setFixedSize(276, 330)
         lay = QVBoxLayout(self)
@@ -423,9 +443,9 @@ class DirectionUnlockPopup(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setBrush(QColor("#1c2438"))
-        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
-        p.drawRoundedRect(rect, 14, 14)
+        p.setBrush(QColor("#FFFFFF"))
+        p.setPen(QPen(QColor("#D0D5DD"), 1))
+        p.drawRoundedRect(rect, 8, 8)
         p.end()
 
 
@@ -710,7 +730,8 @@ class FloatWindow(QWidget):
         veil.setColorAt(1.0, theme.color(skin.bg_b or skin.bg_a, .74))
         p.fillRect(0, 0, pw, ph, veil)
         p.setClipping(False)
-        p.setPen(QPen(QColor(255, 255, 255, 38), max(1.0, dpr)))
+        border_color = QColor("#D5DBE2") if skin.kind == "fluent" else QColor(255, 255, 255, 38)
+        p.setPen(QPen(border_color, max(1.0, dpr)))
         p.drawRoundedRect(0.5, 0.5, pw - 1, ph - 1, radius, radius)
         p.end()
 
@@ -752,6 +773,17 @@ class FloatWindow(QWidget):
         bar_lay.addLayout(head_box)
         bar_lay.addStretch(1)
 
+        from .ai_assistant import draw_avatar
+        from PySide6.QtGui import QIcon
+        self.buddy = QPushButton()
+        self.buddy.setObjectName('iconBtn')
+        self.buddy.setFixedSize(36, 36)
+        self.buddy.setIcon(QIcon(draw_avatar(64, 'happy')))
+        self.buddy.setIconSize(QSize(34,34))
+        self.buddy.setAccessibleName('与小值聊天')
+        self.buddy.setToolTip('与小值聊天 · 文字或语音')
+        self.buddy.clicked.connect(self.open_assistant.emit)
+        bar_lay.addWidget(self.buddy)
         self.btn_menu = QPushButton("⋯")
         self.btn_menu.setObjectName("iconBtn")
         self.btn_menu.setCursor(Qt.PointingHandCursor)
@@ -854,6 +886,9 @@ class FloatWindow(QWidget):
         self._render_custom_background()
 
     def _quick_switch(self, kind: str):
+        if self._web_only_locked():
+            self._show_web_only_tip()
+            return
         if kind not in self.store.visible_kinds:
             return
         self._close_quick_popup()
@@ -886,6 +921,9 @@ class FloatWindow(QWidget):
         popup.raise_()
 
     def _pick_group(self, kind: str, gid: str):
+        if self._web_only_locked():
+            self._show_web_only_tip()
+            return
         logging.info("快捷面板选择：%s", kind)
         if kind == "classroom":
             self.store.set_current_classroom(gid)
@@ -902,23 +940,31 @@ class FloatWindow(QWidget):
         clean_groups = self.store.groups_for("cleaning")
         both = self.store.display_scope == "both"
         locked = self._switch_is_locked()
+        web_locked = self._web_only_locked()
         next_text = f"换下一组（距上次 {self.store.last_switch_text}）"
-        if locked:
+        if web_locked:
+            next_text += " · 仅网页换组"
+        elif locked:
             next_text += " · 需解锁"
         act_next = QAction(next_text, m)
-        act_next.setEnabled(any(self.store.groups_for(kind) for kind in self.store.visible_kinds))
+        act_next.setEnabled(not web_locked and any(self.store.groups_for(kind) for kind in self.store.visible_kinds))
         act_next.triggered.connect(self._advance)
         m.addAction(act_next)
         act_class = QAction("只换教室值日", m)
-        act_class.setEnabled(bool(class_groups))
+        act_class.setEnabled(not web_locked and bool(class_groups))
         act_class.setVisible(both)
         act_class.triggered.connect(lambda: self._advance_kind("classroom"))
         m.addAction(act_class)
         act_clean = QAction("只换清洁区值日", m)
-        act_clean.setEnabled(bool(clean_groups))
+        act_clean.setEnabled(not web_locked and bool(clean_groups))
         act_clean.setVisible(both)
         act_clean.triggered.connect(lambda: self._advance_kind("cleaning"))
         m.addAction(act_clean)
+
+        if web_locked:
+            info = QAction("仅网页换组已开启：请到网页控制台切换小组", m)
+            info.setEnabled(False)
+            m.addAction(info)
 
         m.addSeparator()
         act_top = QAction("悬浮窗置顶", m)
@@ -931,7 +977,11 @@ class FloatWindow(QWidget):
         act_fit.triggered.connect(lambda: self._fit_to_content())
         m.addAction(act_fit)
 
-        act_through = QAction("锁定悬浮窗（鼠标穿透，点不到）", m)
+        fixed = m.addAction("锁定位置")
+        fixed.setCheckable(True)
+        fixed.setChecked(bool(self.store.settings.get('position_locked')))
+        fixed.toggled.connect(lambda on: self.store.set_setting('position_locked', on))
+        act_through = QAction("鼠标穿透", m)
         act_through.setCheckable(True)
         act_through.setChecked(bool(self.store.settings.get("click_through", False)))
         act_through.toggled.connect(self.set_click_through)
@@ -963,6 +1013,14 @@ class FloatWindow(QWidget):
     def _switch_is_locked(self) -> bool:
         return (self.store.float_switch_locked
                 and time.monotonic() > self._switch_unlock_until)
+
+    def _web_only_locked(self) -> bool:
+        return bool(self.store.settings.get("web_only_switch", False))
+
+    def _show_web_only_tip(self):
+        QToolTip.showText(
+            self.mapToGlobal(QPoint(self.width() // 2, max(0, self.height() // 2))),
+            "仅网页换组已开启，请在网页控制台切换小组", self)
 
     def _require_unlock(self, action):
         if not self._switch_is_locked():
@@ -1011,9 +1069,15 @@ class FloatWindow(QWidget):
         self._pending_switch = None
 
     def _advance(self):
+        if self._web_only_locked():
+            self._show_web_only_tip()
+            return
         self._require_unlock(lambda: self.store.advance())
 
     def _advance_kind(self, kind: str):
+        if self._web_only_locked():
+            self._show_web_only_tip()
+            return
         self._require_unlock(lambda: self.store.advance(kind))
 
     # ------------------------------------------------------------ 样式
@@ -1079,6 +1143,10 @@ class FloatWindow(QWidget):
         if getattr(self, "_styled_skin", None) == skin.key:
             return
         self._styled_skin = skin.key
+        light = skin.kind == "fluent"
+        hover_bg = "rgba(0, 0, 0, 18)" if light else "rgba(255, 255, 255, 26)"
+        press_bg = "rgba(0, 0, 0, 32)" if light else "rgba(255, 255, 255, 42)"
+        scroll_bg = "rgba(0, 0, 0, 55)" if light else "rgba(255, 255, 255, 62)"
         self.setStyleSheet(f"""
             #title, #cardLabel, #dutyNames {{ color: {skin.text}; }}
             #sub {{ color: {skin.sub}; }}
@@ -1091,14 +1159,14 @@ class FloatWindow(QWidget):
                 border-radius: 12px;
                 color: {skin.icon};
             }}
-            QPushButton#iconBtn:hover {{ background: rgba(255, 255, 255, 26); }}
-            QPushButton#iconBtn:pressed {{ background: rgba(255, 255, 255, 42); }}
+            QPushButton#iconBtn:hover {{ background: {hover_bg}; }}
+            QPushButton#iconBtn:pressed {{ background: {press_bg}; }}
             QScrollArea, QWidget#body {{ background: transparent; border: none; }}
             QScrollBar:vertical {{
                 background: transparent; width: 6px; margin: 2px 0 2px 0;
             }}
             QScrollBar::handle:vertical {{
-                background: rgba(255, 255, 255, 62);
+                background: {scroll_bg};
                 border-radius: 3px; min-height: 26px;
             }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
@@ -1157,7 +1225,9 @@ class FloatWindow(QWidget):
             return
         self.lb_today_tag.setText("教室值日 1" if self.store.paired else "教室值日")
         self._dual_tag.setText("教室值日 2" if self.store.paired else "下一组")
-        card.setToolTip("切换教室值日组" if self.store.paired else "轻点快速切到下一组")
+        card.setToolTip(
+            "仅网页换组已开启，请在网页控制台切换" if self._web_only_locked()
+            else ("切换教室值日组" if self.store.paired else "轻点快速切到下一组"))
         if not self._dual_on():
             card.hide()
             return
@@ -1203,10 +1273,16 @@ class FloatWindow(QWidget):
         return "、".join(members) if members else "未填写姓名"
 
     def _update_last_switch(self):
-        self.lb_last_switch.setText("距上次换组：" + self.store.last_switch_text)
+        suffix = " · 仅网页换组" if self._web_only_locked() else ""
+        self.lb_last_switch.setText("距上次换组：" + self.store.last_switch_text + suffix)
 
     def refresh(self):
-        if bool(self.windowFlags() & Qt.WindowStaysOnTopHint) != bool(self.store.settings.get("always_on_top")):
+        fixed = bool(self.store.settings.get('position_locked'))
+        self.setProperty('position_locked', fixed)
+        self.bar.setCursor(Qt.ArrowCursor if fixed else Qt.OpenHandCursor)
+        self.buddy.setVisible(bool(self.store.settings.get('ai_enabled')))
+        if (bool(self.windowFlags() & Qt.WindowStaysOnTopHint) != bool(self.store.settings.get("always_on_top"))
+            or bool(self.windowFlags() & Qt.WindowTransparentForInput) != bool(self.store.settings.get('click_through'))):
             self._apply_window_flags()
         self._close_quick_popup()
         if not self.store.float_switch_locked:
@@ -1228,6 +1304,9 @@ class FloatWindow(QWidget):
         self.lb_date.setText(date_text)
         self.lb_date.setVisible(bool(date_text))
         self.lb_last_switch.setVisible(settings.get("show_elapsed", True))
+        web_only = self._web_only_locked()
+        self.card_today.setToolTip(
+            "仅网页换组已开启，请在网页控制台切换" if web_only else "轻点快速切换教室值日组")
         self.card_today.setVisible(self.store.show_classroom)
         self.lb_members.setText(self._names_of(plan.classroom))
         self._sync_dual_card(plan)

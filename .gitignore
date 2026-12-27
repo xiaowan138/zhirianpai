@@ -39,3 +39,7 @@ v2/classisland-plugin/cipx/
 *.before-import.json
 *.dutyconf
 .env
+
+# Local handoff notes and private signing keys
+handoff/
+*.pem

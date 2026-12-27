@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""值日安排 V2.0 · 程序入口
+"""值日安排 V2.0.4 · 桌面离线版程序入口
 
-界面沿用 v1 的实现（深蓝玻璃 QSS + 真实控件），
-数据与目录独立：%APPDATA%\\ClassDuty2，可与 v1.6.2 共存。
+不创建网站远程管理对象，不显示官网、配对与远程解绑入口；
+方案 A「管理台」和所有值日排班、提醒、自动换组、小值功能都在本机完成。
+数据目录：%APPDATA%\\ClassDuty2，可与旧版共存。
 """
 from __future__ import annotations
 
@@ -69,6 +70,9 @@ def main() -> int:
     if store.load_error:
         QMessageBox.warning(None, "无法打开值日安排", store.load_error)
         return 1
+    # 离线版没有网页控制台；清除旧版本可能留下的“仅网页换组”锁定。
+    from app2.offline import prepare_offline_store
+    prepare_offline_store(store)
     store.save_failed.connect(lambda text: QMessageBox.warning(None, "保存失败", text))
     if not os.environ.get("CLASS_DUTY2_SELFTEST"):
         autostart.sync_if_enabled()
@@ -81,6 +85,7 @@ def main() -> int:
         if admin is None:
             from app2.admin_v1 import AdminWindow
             admin = AdminWindow(store)
+            store.data_reloaded.connect(admin.refresh_all)
             admin.reset_float.connect(fw.restore_geometry)
             admin.lock_changed.connect(apply_lock)
             admin.remind_changed.connect(reminder.reset_fired)
@@ -92,6 +97,14 @@ def main() -> int:
             return True
         from app2.password_v1 import ask_password
         return ask_password(fw, store, "管理密码", hint) is not None
+
+    def close_admin():
+        if admin is not None:
+            from PySide6.QtWidgets import QDialog
+            for child in admin.findChildren(QDialog):
+                if child.isVisible():
+                    child.reject()
+            admin.hide()
 
     def open_admin() -> None:
         if not _unlock("请输入管理密码后才能修改设置"):
@@ -106,6 +119,9 @@ def main() -> int:
         app.exit(0)
 
     def _do_advance(kind: str = "both") -> None:
+        if bool(store.settings.get("web_only_switch", False)):
+            _tray_message("仅网页换组已开启，请在网页控制台切换小组。", 6000)
+            return
         fw._require_unlock(lambda: store.advance(kind))
 
     fw.open_settings.connect(open_admin)
@@ -143,7 +159,10 @@ def main() -> int:
     act_admin = menu.addAction("打开管理界面")
     act_admin.triggered.connect(open_admin)
     menu.addSeparator()
-    act_lock = menu.addAction("锁定悬浮窗（鼠标穿透，点不到）")
+    fixed = menu.addAction("锁定位置")
+    fixed.setCheckable(True)
+    fixed.triggered.connect(lambda on: store.set_setting('position_locked', on))
+    act_lock = menu.addAction("鼠标穿透")
     act_lock.setCheckable(True)
     act_lock.setChecked(bool(store.settings.get("click_through", False)))
 
@@ -156,8 +175,8 @@ def main() -> int:
     def _unlock_hint_text() -> str:
         key = hotkey.describe(hotkey.DEFAULT_HOTKEY)
         if _state["hot"]:
-            return f"按 {key}、或单击托盘图标"
-        return "单击托盘图标"
+            return f"按 {key} 或在托盘菜单关闭穿透"
+        return "在托盘菜单关闭穿透"
 
     def _on_fw_lock_changed(on: bool) -> None:
         """穿透态不管从哪个入口改的，这里统一刷新勾选与系统通知"""
@@ -169,10 +188,10 @@ def main() -> int:
             admin.ck_through.setChecked(on)
             admin.ck_through.blockSignals(False)
         if on:
-            _tray_message("已锁定：悬浮窗不再接受点击。\n"
-                          f"{_unlock_hint_text()}即可解锁。", 8000)
+            _tray_message("已开启鼠标穿透：悬浮窗不再接受点击。\n"
+                          f"{_unlock_hint_text()}即可恢复点击。", 8000)
         else:
-            _tray_message("已解锁：悬浮窗恢复可点击。", 3000)
+            _tray_message("已关闭穿透：悬浮窗恢复可点击。", 3000)
 
     fw.click_through_changed.connect(_on_fw_lock_changed)
 
@@ -189,23 +208,51 @@ def main() -> int:
     act_quit.triggered.connect(quit_app)
     tray.setContextMenu(menu)
     def sync_advance():
-        act_next.setEnabled(any(store.groups_for(kind) for kind in store.visible_kinds))
+        fixed.setChecked(bool(store.settings.get('position_locked')))
+        if admin is not None:
+            from PySide6.QtCore import QSignalBlocker
+            with QSignalBlocker(admin.ck_position):
+                admin.ck_position.setChecked(fixed.isChecked())
+        if act_lock.isChecked() != bool(store.settings.get('click_through')):
+            _on_fw_lock_changed(bool(store.settings.get('click_through')))
+        web_locked = bool(store.settings.get("web_only_switch", False))
+        act_next.setText("换下一组（仅网页换组）" if web_locked else "换下一组")
+        act_next.setToolTip(
+            "仅网页换组已开启，请在网页控制台切换" if web_locked else "")
+        act_next.setEnabled(not web_locked and any(store.groups_for(kind) for kind in store.visible_kinds))
     store.changed.connect(sync_advance)
     sync_advance()
 
     def on_tray(reason):
-        locked = bool(store.settings.get("click_through", False))
-        if reason == QSystemTrayIcon.Trigger:
-            if locked:
-                unlock()          # 锁定时单击托盘 = 解锁，比弹菜单更直接
-            else:
-                fw.show_and_raise()
-        elif reason == QSystemTrayIcon.DoubleClick:
-            if locked:
-                unlock()
-            open_admin()
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) and not menu.isVisible():
+            from PySide6.QtGui import QCursor
+            menu.popup(QCursor.pos())
     tray.activated.connect(on_tray)
     tray.show()
+
+    # ---------------- 自动换组（默认关闭；只在本程序运行期间生效） ----------------
+    # 配置独立保存在 app_dir()/auto_switch.json；服务挂到 store.auto_switch，
+    # 管理界面读取同一实例。构造默认已启动 20 秒 QTimer，这里再幂等 start 一次。
+    auto_switch = None
+    try:
+        from app2.auto_switch import AutoSwitchService
+        auto_switch = AutoSwitchService(store, parent=app)
+        store.auto_switch = auto_switch
+
+        def _on_auto_switch_triggered(text: str) -> None:
+            _tray_message(text, 8000)
+            fw.show_and_raise()
+
+        def _on_auto_switch_changed(*_args) -> None:
+            if admin is not None:
+                admin.refresh_auto_switch()
+
+        auto_switch.triggered.connect(_on_auto_switch_triggered)
+        auto_switch.changed.connect(_on_auto_switch_changed)
+        auto_switch.start()
+    except Exception:
+        logging.exception("初始化自动换组服务失败")
+        auto_switch = None
 
     # ---------------- 托盘可见性引导 ----------------
     # Win11 默认把新托盘图标收进「^」溢出区，用户会以为没有图标。
@@ -227,8 +274,8 @@ def main() -> int:
                 _tray_message(
                     "托盘图标在任务栏右下角。\n"
                     "如果没看到，点任务栏的「^」找一找，把它拖到外面就常驻了。\n"
-                    f"锁定悬浮窗后：按 {hotkey.describe(hotkey.DEFAULT_HOTKEY)}、"
-                    "或单击托盘图标即可解锁。",
+                    f"开启穿透后：按 {hotkey.describe(hotkey.DEFAULT_HOTKEY)}"
+                    "或在托盘菜单关闭穿透。",
                     12_000)
         store.set_setting("tray_hint_done", True, notify=False)
         store.save()
@@ -333,6 +380,11 @@ def main() -> int:
         ReleaseCheck(app, ready)
 
     def _shutdown() -> None:
+        if auto_switch is not None:
+            try:
+                auto_switch.stop()
+            except Exception:
+                logging.exception("停止自动换组服务失败")
         hot_mgr.unregister_all()
         fw.flush_pending_geometry()
 

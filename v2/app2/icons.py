@@ -65,17 +65,25 @@ def _drawn(size: int) -> QPixmap:
 @lru_cache(maxsize=1)
 def tray_icon() -> QIcon:
     """托盘图标：优先用 assets/tray.png（小尺寸下更清晰），缺失时才现画"""
-    path = os.path.join(assets_dir(), "tray.png")
+    from PySide6.QtCore import Qt, QRectF, QPointF
+    from PySide6.QtGui import QPainter, QPen, QColor
     icon = QIcon()
-    if os.path.exists(path):
-        src = QPixmap(path)
-        if not src.isNull():
-            for sz in (16, 20, 24, 32, 48):
-                icon.addPixmap(src.scaled(sz, sz, theme.Qt.KeepAspectRatio,
-                                          theme.Qt.SmoothTransformation))
-            return icon
-    for sz in (16, 20, 24, 32, 48):
-        icon.addPixmap(_drawn(sz))
+    for size in (16,20,24,32,48,64):
+        tile = QPixmap(size,size)
+        tile.fill(Qt.transparent)
+        with QPainter(tile) as p:
+            p.setRenderHint(QPainter.Antialiasing)
+            p.scale(size/32,size/32)
+            p.setBrush(QColor('#155949'))
+            p.setPen(QPen(QColor('#f5f1de'),1.8))
+            p.drawRoundedRect(QRectF(2,3,28,26),6,6)
+            p.setPen(QPen(QColor('#fff8e6'),3,Qt.SolidLine,Qt.RoundCap))
+            p.drawLine(8,10,22,10)
+            p.drawLine(8,16,12,16)
+            p.setPen(QPen(QColor('#ffd071'),3.6,Qt.SolidLine,Qt.RoundCap))
+            p.drawLine(13,21,17,24)
+            p.drawLine(17,24,25,15)
+        icon.addPixmap(tile)
     return icon
 
 

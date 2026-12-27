@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import logging
 import os
 import re
 import uuid
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
 from . import autostart
 from . import update
 from . import theme
-from . import __version__
+from . import BUILD_TAG, EDITION_LABEL, __version__
 from .data import (Store, app_dir, data_path, elapsed_since, parse_datetime,
                    split_members, today_iso)
 from .password_v1 import ask_password, change_password
@@ -30,132 +31,270 @@ from .transfer_dialog import TransferDialog, prompt
 from .touch import enable_touch_scroll
 
 QSS = f"""
-#adminRoot, QDialog#bulk {{ background: #18212c; }}
-QWidget#settingsPage {{background: #1c2936; border-radius: 6px;}}
-QPushButton#category {{padding: 4px 2px; border: none; border-radius: 3px;
-    background: transparent; color: #c2ced9; min-height: 34px;}}
-QPushButton#category:hover {{background: #2b4053;}}
-QPushButton#category:checked {{background: #30485e; border-bottom: 3px solid #98d5ee;
-    color: white; font-weight: 600;}}
-QPushButton#category:focus {{border: 1px solid #98d5ee;}}
-QWidget#settingsPage QLabel#sec {{font-size: 16px; color: #e5f3ff;}}
-QWidget#settingsPage QLabel#hint {{color: #b3c5d6;}}
-QWidget#settingsPage QCheckBox {{min-height: 36px;}}
-QWidget#settingsPage QComboBox:disabled {{color: #8192a6;}}
+/* 方案 A · Fluent 管理台：中性灰画布、白色卡片、系统蓝主操作 */
+#adminRoot {{ background: {C['bg']}; }}
+QDialog#bulk {{ background: {C['surface']}; }}
+QWidget#settingsPage {{ background: transparent; }}
+
+/* 顶部标题区 / 设置子导航条 */
+QFrame#topBar {{
+    background: {C['surface']};
+    border: 1px solid {C['line']};
+    border-radius: 8px;
+}}
+QLabel#brandMark {{
+    background: {C['accent']};
+    color: #ffffff;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 700;
+}}
+QLabel#versionTag {{
+    color: {C['sub']};
+    background: {C['surface3']};
+    border: 1px solid {C['line']};
+    border-radius: 10px;
+    padding: 3px 10px;
+    font-size: 12px;
+}}
+QFrame#settingsTabs {{
+    background: {C['surface']};
+    border: 1px solid {C['line']};
+    border-radius: 6px;
+}}
+QPushButton#category {{
+    padding: 4px 6px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: {C['sub']};
+    min-height: 32px;
+    font-size: 13px;
+}}
+QPushButton#category:hover {{
+    background: {C['surface3']};
+    color: {C['text']};
+}}
+QPushButton#category:checked {{
+    background: transparent;
+    border-bottom: 2px solid {C['accent']};
+    color: {C['accent_ink']};
+    font-weight: 600;
+}}
+QPushButton#category:focus {{ border: 1px solid {C['accent']}; border-radius: 4px; }}
+QWidget#settingsPage QLabel#sec {{ font-size: 14px; color: {C['text']}; }}
+QWidget#settingsPage QLabel#hint {{ color: {C['sub']}; }}
+QWidget#settingsPage QCheckBox {{ min-height: 34px; }}
+QWidget#settingsPage QComboBox:disabled {{ color: #9a9a9a; background: {C['surface3']}; }}
+
+/* 文字层级 */
 QLabel {{ color: {C['text']}; background: transparent; }}
 QLabel#hint {{ color: {C['sub']}; font-size: 13px; }}
-QLabel#h1 {{ font-size: 20px; font-weight: 700; color: {C['text']}; }}
+QLabel#h1 {{ font-size: 18px; font-weight: 600; color: {C['text']}; }}
+QLabel#pageTitle {{ font-size: 18px; font-weight: 600; color: {C['text']}; }}
 QLabel#sec {{ font-size: 14px; font-weight: 600; color: {C['text']}; }}
-QTabWidget::pane {{
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 12px;
-    background: #1a2040;
-    margin-top: 6px;
+QLabel#notice {{
+    background: {C['warn_soft']};
+    border: 1px solid #F0D58C;
+    border-left: 3px solid #C98A00;
+    border-radius: 4px;
+    color: #5C4300;
+    padding: 9px 11px;
+    font-size: 13px;
 }}
+QLabel#autoBanner {{
+    background: {C['accent_soft']};
+    border: 1px solid #C7E0F4;
+    border-left: 3px solid {C['accent']};
+    border-radius: 6px;
+    color: {C['accent_ink']};
+    padding: 10px 12px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QLabel#webBanner {{
+    background: {C['warn_soft']};
+    border: 1px solid #F0D58C;
+    border-left: 3px solid #C98A00;
+    border-radius: 6px;
+    color: #5C4300;
+    padding: 10px 12px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+
+/* 左侧导航（SideNav 的 QListWidget） */
 QListWidget#sideNav {{
-    background: rgba(255,255,255,0.035);
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 12px;
-    padding: 6px;
+    background: {C['surface']};
+    border: 1px solid {C['line']};
+    border-radius: 8px;
+    padding: 8px 6px;
     outline: none;
+    font-size: 14px;
 }}
 QListWidget#sideNav::item {{
-    color: #c9d4ea;
-    padding: 10px 12px;
+    color: #424242;
+    padding: 8px 12px;
     margin: 2px 0;
-    border-radius: 9px;
+    border-radius: 4px;
+    border-left: 3px solid transparent;
+    min-height: 24px;
+}}
+QListWidget#sideNav::item:hover {{ background: {C['surface3']}; }}
+QListWidget#sideNav::item:selected {{
+    background: {C['accent_soft']};
+    color: {C['accent_ink']};
+    border-left: 3px solid {C['accent']};
+    font-weight: 600;
+}}
+QListWidget#sideNav::item:selected:hover {{ background: #E4EFFA; }}
+
+/* 页签（小组管理里的分开名单页签） */
+QTabWidget::pane {{
+    border: 1px solid {C['line']};
+    border-radius: 6px;
+    background: {C['surface']};
+    margin-top: 6px;
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {C['sub']};
+    padding: 7px 14px;
+    min-height: 22px;
+    border-radius: 4px;
+    margin-right: 4px;
+    font-size: 13px;
+}}
+QTabBar::tab:selected {{ background: {C['accent_soft']}; color: {C['accent_ink']}; font-weight: 600; }}
+QTabBar::tab:hover {{ background: {C['surface3']}; }}
+
+/* 输入控件：白底、细边、4px 克制圆角 */
+QLineEdit, QComboBox, QPlainTextEdit, QSpinBox {{
+    background: {C['surface']};
+    border: 1px solid #D1D1D1;
+    border-radius: 4px;
+    padding: 6px 10px;
+    color: {C['text']};
+    min-height: 24px;
+    font-size: 14px;
+    selection-background-color: {C['accent']};
+    selection-color: #ffffff;
+}}
+QLineEdit:hover, QComboBox:hover, QPlainTextEdit:hover {{ border-color: #A6A6A6; }}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QSpinBox:focus {{ border: 1px solid {C['accent']}; }}
+QLineEdit:disabled, QComboBox:disabled, QPlainTextEdit:disabled, QSpinBox:disabled {{
+    color: #9A9A9A;
+    background: {C['surface3']};
+    border-color: {C['line']};
+}}
+QComboBox::drop-down {{ border: none; width: 28px; }}
+QComboBox QAbstractItemView {{
+    background: {C['surface']};
+    border: 1px solid #D1D1D1;
+    selection-background-color: {C['accent_soft']};
+    selection-color: {C['accent_ink']};
+    color: {C['text']};
+    outline: none;
+    padding: 4px;
+}}
+QComboBox QAbstractItemView::item {{ min-height: 40px; padding: 6px 10px; }}
+
+/* 按钮：次要操作白底细边，主操作系统蓝 */
+QPushButton {{
+    background: {C['surface']};
+    border: 1px solid {C['line_strong']};
+    border-radius: 4px;
+    padding: 6px 14px;
+    color: #242424;
+    font-size: 13px;
     min-height: 26px;
 }}
-QListWidget#sideNav::item:selected {{
-    background: rgba(79,140,255,0.22);
+QPushButton:hover {{ background: {C['surface3']}; border-color: #B3B3B3; }}
+QPushButton:pressed {{ background: #EBEBEB; }}
+QPushButton:focus {{ border: 1px solid {C['accent']}; }}
+QPushButton:disabled {{ color: #A0A0A0; background: {C['surface3']}; border-color: #E0E0E0; }}
+QPushButton#primary {{
+    background: {C['accent']};
+    border: 1px solid {C['accent']};
     color: #ffffff;
     font-weight: 600;
 }}
-QListWidget#sideNav::item:hover {{
-    background: rgba(255,255,255,0.06);
+QPushButton#primary:hover {{ background: {C['accent_hover']}; border-color: {C['accent_hover']}; }}
+QPushButton#primary:pressed {{ background: {C['accent_pressed']}; border-color: {C['accent_pressed']}; }}
+QPushButton#primary:disabled {{ background: #B8D4EC; border-color: #B8D4EC; color: #ffffff; }}
+QPushButton#danger {{
+    color: {C['danger']};
+    background: {C['surface']};
+    border-color: #E5C4C0;
+    padding: 4px 6px;
+    min-height: 26px;
 }}
-QTabBar::tab {{
-    background: transparent; color: {C['sub']};
-    padding: 9px 16px; min-height: 24px;
-    border-radius: 9px; margin-right: 4px; font-size: 14px;
-}}
-QTabBar::tab:selected {{ background: rgba(79,140,255,0.20); color: {C['text']}; }}
-QTabBar::tab:hover {{ background: rgba(255,255,255,0.06); }}
-QLineEdit, QComboBox, QPlainTextEdit, QSpinBox {{
-    background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.10);
-    border-radius: 8px; padding: 7px 10px;
-    color: {C['text']}; min-height: 24px; font-size: 14px;
-}}
-QLineEdit:focus, QComboBox:focus {{ border: 1px solid {C['accent']}; }}
-QComboBox::drop-down {{ border: none; width: 26px; }}
-QComboBox QAbstractItemView {{
-    background: #1e2444; border: 1px solid rgba(255,255,255,0.12);
-    selection-background-color: rgba(79,140,255,0.35);
-    color: {C['text']}; outline: none; padding: 4px;
-}}
-QComboBox QAbstractItemView::item {{ min-height: 46px; padding: 6px 10px; }}
-QPushButton {{
-    background: rgba(255,255,255,0.08);
-    border: 1px solid rgba(255,255,255,0.10);
-    border-radius: 9px; padding: 8px 16px;
-    color: {C['text']}; font-size: 14px; min-height: 26px;
-}}
-QPushButton:hover {{ background: rgba(255,255,255,0.14); }}
-QPushButton:pressed {{ background: rgba(79,140,255,0.35); }}
-QPushButton#primary {{
-    background: {C['accent']}; border: 1px solid {C['accent']};
-    color: #ffffff; font-weight: 600;
-}}
-QPushButton#primary:hover {{ background: #6b9dff; }}
-QPushButton#danger {{ color: #ffb3bd; padding: 5px 6px; min-height: 26px; }}
-QPushButton#tiny {{ padding: 4px 6px; min-height: 28px; font-size: 15px; }}
-QCheckBox {{ color: {C['text']}; font-size: 14px; spacing: 10px; min-height: 32px; }}
-QCheckBox::indicator {{
-    width: 22px; height: 22px; border-radius: 6px;
-    border: 1px solid rgba(255,255,255,0.25);
-    background: rgba(255,255,255,0.06);
-}}
-QCheckBox::indicator:checked {{ background: {C['accent']}; border-color: {C['accent']}; }}
+QPushButton#danger:hover {{ background: {C['danger_soft']}; border-color: #D99A94; }}
+QPushButton#danger:disabled {{ color: #C9A6A2; background: {C['surface2']}; border-color: #E9E0DF; }}
+QPushButton#tiny {{ padding: 2px 4px; min-height: 28px; font-size: 15px; }}
+
+QCheckBox {{ color: {C['text']}; font-size: 14px; spacing: 8px; min-height: 32px; }}
+QCheckBox:disabled {{ color: #9A9A9A; }}
+
 QScrollArea {{ border: none; background: transparent; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.18); border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:vertical {{ background: #C8C8C8; border-radius: 3px; min-height: 28px; }}
+QScrollBar::handle:vertical:hover {{ background: #A6A6A6; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: #C8C8C8; border-radius: 3px; min-width: 28px; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
+
+/* 表格：白底、克制的分隔线和表头 */
 QTableWidget {{
-    background: transparent; border: none;
-    gridline-color: rgba(255,255,255,0.06); color: {C['text']};
+    background: {C['surface']};
+    border: 1px solid {C['line']};
+    border-radius: 6px;
+    gridline-color: #EDEDED;
+    color: {C['text']};
+    alternate-background-color: {C['surface2']};
 }}
 QTableWidget::item {{ padding: 4px 8px; }}
-QHeaderView {{ background: #1e2444; }}
+QTableWidget::item:selected {{ background: {C['accent_soft']}; color: {C['accent_ink']}; }}
+QHeaderView {{ background: {C['surface2']}; }}
 QHeaderView::section {{
-    background: #1e2444; color: {C['sub']};
+    background: {C['surface2']};
+    color: {C['sub']};
     border: none;
-    border-right: 1px solid rgba(255,255,255,0.06);
-    border-bottom: 1px solid rgba(255,255,255,0.06);
-    padding: 8px; font-size: 13px;
+    border-right: 1px solid #EDEDED;
+    border-bottom: 1px solid {C['line']};
+    padding: 8px;
+    font-size: 13px;
+    font-weight: 600;
 }}
 QTableCornerButton::section {{
-    background: #1e2444; border: none;
-    border-right: 1px solid rgba(255,255,255,0.06);
-    border-bottom: 1px solid rgba(255,255,255,0.06);
-}}
-QSlider::groove:horizontal {{ height: 6px; background: rgba(255,255,255,0.12); border-radius: 3px; }}
-QSlider::handle:horizontal {{
-    width: 22px; height: 22px; margin: -8px 0;
-    border-radius: 11px; background: {C['accent']};
-}}
-QSlider::sub-page:horizontal {{ background: {C['accent']}; border-radius: 3px; }}
-QFrame#panel {{
-    background: transparent;
+    background: {C['surface2']};
     border: none;
-    border-top: 1px solid #384555;
+    border-right: 1px solid #EDEDED;
+    border-bottom: 1px solid {C['line']};
+}}
+
+QSlider::groove:horizontal {{ height: 4px; background: #E0E0E0; border-radius: 2px; }}
+QSlider::handle:horizontal {{
+    width: 16px; height: 16px; margin: -6px 0;
+    border-radius: 8px; background: {C['accent']}; border: 2px solid #ffffff;
+}}
+QSlider::sub-page:horizontal {{ background: {C['accent']}; border-radius: 2px; }}
+
+/* 内容卡片：白底细边，取代旧的深蓝透明面板 */
+QFrame#panel {{
+    background: {C['surface']};
+    border: 1px solid {C['line']};
+    border-radius: 8px;
 }}
 QFrame#row {{
-    background: rgba(255,255,255,0.05);
-    border: 1px solid rgba(255,255,255,0.06);
-    border-radius: 5px;
+    background: {C['surface2']};
+    border: 1px solid #E6E6E6;
+    border-radius: 6px;
 }}
 """
 
@@ -187,9 +326,11 @@ class SkinSample(QPushButton):
             painter.setFont(theme.font(s.name_font, 11, True))
             painter.drawText(card, Qt.AlignCenter, "今日值日")
             if self.isChecked() or self.hasFocus() or self.underMouse():
+                ring = QColor(s.accent if self.isChecked() else s.sub)
+                if not self.isChecked():
+                    ring.setAlpha(150)
                 painter.setBrush(Qt.NoBrush)
-                painter.setPen(QPen(QColor("#a0e2ff" if self.isChecked() else "#69879f"),
-                                    3 if self.isChecked() else 1))
+                painter.setPen(QPen(ring, 3 if self.isChecked() else 1))
                 painter.drawRoundedRect(box.adjusted(-2, -2, 2, 2), 6, 6)
 
 
@@ -202,14 +343,15 @@ class SideNav(QWidget):
         super().__init__(parent)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(8)
 
         self.list = QListWidget()
         self.list.setObjectName("sideNav")
-        self.list.setFixedWidth(112)
+        self.list.setFixedWidth(152)
         self.list.setFocusPolicy(Qt.NoFocus)
-        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setSpacing(0)
         lay.addWidget(self.list)
 
         self.stack = QStackedWidget()
@@ -332,10 +474,11 @@ class GroupListEditor(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
 
-        hint = QLabel(self.HINTS.get(target, ""))
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        lay.addWidget(hint)
+        # 说明统一由 _page_groups 的 lb_groups_mode 按共用/分开模式动态显示，
+        # 这里不再重复放一份静态说明（HINTS 保留给旧调用方/文档引用）。
+        self.board = QPushButton("拖拽分组…　／　也可直接在下方手填")
+        self.board.clicked.connect(self.open_board)
+        lay.addWidget(self.board)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -361,6 +504,13 @@ class GroupListEditor(QWidget):
         quick.clicked.connect(self.admin._open_quick_config)
         actions.addWidget(quick)
         lay.addLayout(actions)
+
+    def open_board(self):
+        from .board import RosterBoard
+        dialog = RosterBoard(self.admin.store, self.target, self.admin)
+        if dialog.exec():
+            self.admin.refresh_groups()
+        dialog.deleteLater()
 
     def _bulk(self):
         dialog = BulkGroups(self.admin.store, self.target, self.admin)
@@ -439,9 +589,12 @@ class AdminWindow(QWidget):
         super().__init__()
         self.store = store
         self.setObjectName("adminRoot")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("值日管理 · 设置")
         self.setStyleSheet(QSS)
         self._loading = False
+        self._auto_switch_confirmed = False
+        self._auto_service_obj = None
 
         scr = QGuiApplication.primaryScreen()
         avail = scr.availableGeometry() if scr else None
@@ -456,18 +609,34 @@ class AdminWindow(QWidget):
             self.setMinimumSize(640, 340)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 16, 20, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
 
-        head = QHBoxLayout()
+        top_bar = QFrame()
+        top_bar.setObjectName("topBar")
+        head = QHBoxLayout(top_bar)
+        head.setContentsMargins(14, 10, 14, 10)
+        head.setSpacing(10)
+        mark = QLabel("值")
+        mark.setObjectName("brandMark")
+        mark.setFixedSize(32, 32)
+        mark.setAlignment(Qt.AlignCenter)
+        head.addWidget(mark)
+        title_box = QVBoxLayout()
+        title_box.setContentsMargins(0, 0, 0, 0)
+        title_box.setSpacing(1)
         lb = QLabel("值日安排管理")
         lb.setObjectName("h1")
-        head.addWidget(lb)
+        title_box.addWidget(lb)
+        lb_sub = QLabel("当前值日、小组名单与提醒设置")
+        lb_sub.setObjectName("hint")
+        title_box.addWidget(lb_sub)
+        head.addLayout(title_box)
         head.addStretch(1)
-        self.lb_tip = QLabel(f"值日安排 V{__version__}")
-        self.lb_tip.setObjectName("hint")
+        self.lb_tip = QLabel(f"值日安排 V{__version__} {EDITION_LABEL} · {BUILD_TAG}")
+        self.lb_tip.setObjectName("versionTag")
         head.addWidget(self.lb_tip)
-        root.addLayout(head)
+        root.addWidget(top_bar)
 
         self.tabs = SideNav()
         self.tabs.setObjectName("mainNav")
@@ -490,6 +659,7 @@ class AdminWindow(QWidget):
         self._clock.setInterval(30_000)
         self._clock.timeout.connect(self._tick_last_switch)
         self.store.changed.connect(self._sync_today)
+        self._refresh_auto_switch_ui()
 
     def _sync_today(self):
         if self.isVisible() and self.tabs.currentIndex() == 0 and not self._loading:
@@ -555,8 +725,25 @@ class AdminWindow(QWidget):
         lay.setSpacing(12)
 
         self.lb_today_head = QLabel("当前值日")
-        self.lb_today_head.setObjectName("sec")
+        self.lb_today_head.setObjectName("pageTitle")
         lay.addWidget(self.lb_today_head)
+
+        # 自动换组常驻提示条：开启时显示在“当前值日”顶部，关闭时隐藏
+        self.lb_auto_switch_banner = QLabel("")
+        self.lb_auto_switch_banner.setObjectName("autoBanner")
+        self.lb_auto_switch_banner.setWordWrap(True)
+        self.lb_auto_switch_banner.setVisible(False)
+        self.lb_auto_switch_banner.setAccessibleName("自动换组状态")
+        self.lb_auto_switch = self.lb_auto_switch_banner  # 兼容别名
+        lay.addWidget(self.lb_auto_switch_banner)
+
+        # 仅网页换组：由网站在线设置控制，本机只读提示
+        self.lb_web_only_banner = QLabel("")
+        self.lb_web_only_banner.setObjectName("webBanner")
+        self.lb_web_only_banner.setWordWrap(True)
+        self.lb_web_only_banner.setVisible(False)
+        self.lb_web_only_banner.setAccessibleName("仅网页换组状态")
+        lay.addWidget(self.lb_web_only_banner)
 
         # 教室值日
         p1 = self._panel()
@@ -636,6 +823,9 @@ class AdminWindow(QWidget):
         only_row.addWidget(self.btn_class_only)
         only_row.addWidget(self.btn_clean_only)
         v3.addLayout(only_row)
+        self.adjust_button = QPushButton("临时换人 / 增减成员")
+        self.adjust_button.clicked.connect(self._adjust_round)
+        v3.addWidget(self.adjust_button)
 
         self.lb_today_hint = QLabel(
             "不点「换下一组」就一直保持这组值日；下拉框可直接改当前值日组，触屏可上下滑动选组。"
@@ -654,6 +844,9 @@ class AdminWindow(QWidget):
     def _on_classroom_changed(self, _idx):
         if self._loading:
             return
+        if self._web_only_locked():
+            self.refresh_today()
+            return
         self.store.set_current_classroom(self.cb_classroom.currentData())
         self._update_classroom_members()
         self._tick_last_switch()
@@ -662,13 +855,55 @@ class AdminWindow(QWidget):
     def _on_cleaning_changed(self, _idx):
         if self._loading:
             return
+        if self._web_only_locked():
+            self.refresh_today()
+            return
         self.store.set_current_cleaning(self.cb_cleaning.currentData())
         self._update_cleaning_members()
         self._tick_last_switch()
         self.data_changed.emit()
 
+    def _adjust_round(self):
+        dlg = QDialog(self)
+        dlg.setWindowTitle("本轮临时调整")
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.resize(440, 330)
+        layout = QVBoxLayout(dlg)
+        choices = QComboBox()
+        layout.addWidget(choices)
+        for kind, label in (("classroom", "教室"), ("cleaning", "清洁区")):
+            for group in self.store.duty_at(kind):
+                choices.addItem(f"{label}  ·  {group['name']}", (kind, group['id']))
+        layout.addWidget(QLabel("直接替换、添加或删除姓名，换行或顿号分隔。\n只改所选小组，本区域换组后恢复。"))
+        edit = QPlainTextEdit()
+        layout.addWidget(edit)
+        count = QLabel()
+        layout.addWidget(count)
+        edit.textChanged.connect(lambda: count.setText(f"本轮共 {len(split_members(edit.toPlainText()))} 人"))
+        def select():
+            kind, gid = choices.currentData()
+            group = self.store.group_by_id(gid, kind)
+            if group:
+                edit.setPlainText("\n".join(split_members(self.store.effective(kind, group)['members'])))
+        choices.currentIndexChanged.connect(select)
+        select()
+        def apply(restore):
+            try:
+                self.store.adjust_round(*choices.currentData(), None if restore else edit.toPlainText())
+            except ValueError as exc:
+                QMessageBox.warning(dlg, "未更改", str(exc))
+                return
+            dlg.accept()
+        row = QHBoxLayout()
+        for label, restore in (("恢复原名单", True), ("应用到本轮", False)):
+            button = QPushButton(label)
+            button.clicked.connect(lambda _, value=restore: apply(value))
+            row.addWidget(button)
+        layout.addLayout(row)
+        dlg.exec()
+
     def _update_classroom_members(self):
-        g = self.store.group_by_id(self.cb_classroom.currentData(), "classroom")
+        g = self.store.current_classroom()
         if not g:
             self.lb_classroom_members.setText("")
             return
@@ -687,7 +922,7 @@ class AdminWindow(QWidget):
                 for group in self.store.duty_at("cleaning")))
             return
         target = "cleaning" if self.store.group_mode == "separate" else "classroom"
-        g = self.store.group_by_id(self.cb_cleaning.currentData(), target)
+        g = self.store.current_cleaning()
         if not g:
             self.lb_cleaning_members.setText("")
             return
@@ -703,7 +938,16 @@ class AdminWindow(QWidget):
     def _advance(self):
         self._advance_kind("both")
 
+    def _web_only_locked(self) -> bool:
+        return bool(self.store.settings.get("web_only_switch", False))
+
     def _advance_kind(self, kind: str):
+        if self._web_only_locked():
+            self.refresh_today()
+            QMessageBox.information(
+                self, "仅网页换组",
+                "当前已开启「仅网页换组」。\n请在网页控制台的设备卡片中换组；关闭网页端该设置后恢复本机切换。")
+            return
         if not self.store.advance(kind):
             return
         self.refresh_today()
@@ -718,6 +962,8 @@ class AdminWindow(QWidget):
         self.data_changed.emit()
 
     def _advance_buttons_enabled(self, kind: str) -> bool:
+        if self._web_only_locked():
+            return False
         return any(self.store.groups_for(pool) for pool in self.store.visible_kinds
                    if kind in ("both", pool))
 
@@ -729,18 +975,36 @@ class AdminWindow(QWidget):
             show_cleaning = self.store.show_cleaning
             both = self.store.display_scope == "both"
             extra = "" if both else (" · 仅清洁区" if show_cleaning else " · 仅教室")
+            if any(g.get("temporary") for k in self.store.visible_kinds for g in self.store.duty_at(k)):
+                extra += " · 临时调整中"
+            web_only = self._web_only_locked()
+            if web_only:
+                extra += " · 仅网页换组"
             self.lb_today_head.setText(
                 f"当前值日 · {plan.date_cn} {plan.weekday_cn} · {mode}{extra}")
+            banner = getattr(self, "lb_web_only_banner", None)
+            if banner is not None:
+                banner.setVisible(web_only)
+                if web_only:
+                    banner.setText(
+                        "仅网页换组已开启：本机按钮、下拉选组、悬浮窗与托盘换组已锁定，自动换组同时暂停。"
+                        "请在网页控制台换组；关闭网页端该设置后恢复。")
             self.panel_classroom.setVisible(self.store.show_classroom)
             self.panel_cleaning.setVisible(show_cleaning)
             self.btn_clean_only.setVisible(both)
             self.btn_class_only.setVisible(both)
-            self.btn_next.setToolTip("按所选值日范围轮换，隐藏的排班保持不变")
-            self.lb_today_hint.setText(
-                "不点「换下一组」就一直保持这组值日；下拉框可直接改当前值日组，触屏可上下滑动选组。"
-                "「只换教室 / 只换清洁区」只改其中一项，另一项保持不动。"
-                if both else ("仅轮换清洁区，教室排班已保留。" if show_cleaning else
-                              "仅轮换教室，清洁区排班已保留。"))
+            self.btn_next.setToolTip(
+                "仅网页换组已开启，请在网页控制台切换" if web_only
+                else "按所选值日范围轮换，隐藏的排班保持不变")
+            if web_only:
+                self.lb_today_hint.setText(
+                    "仅网页换组已开启：请在网页控制台切换当前小组；本机手动换组与自动换组已暂停。")
+            else:
+                self.lb_today_hint.setText(
+                    "不点「换下一组」就一直保持这组值日；下拉框可直接改当前值日组，触屏可上下滑动选组。"
+                    "「只换教室 / 只换清洁区」只改其中一项，另一项保持不动。"
+                    if both else ("仅轮换清洁区，教室排班已保留。" if show_cleaning else
+                                  "仅轮换教室，清洁区排班已保留。"))
 
             class_groups = self.store.groups_for("classroom")
             clean_groups = self.store.groups_for("cleaning")
@@ -749,7 +1013,7 @@ class AdminWindow(QWidget):
             if not class_groups:
                 self.cb_classroom.addItem("请先在「小组管理」中添加小组", None)
             for g in class_groups:
-                self.cb_classroom.addItem(self._group_text(g), g.get("id"))
+                self.cb_classroom.addItem(self._group_text(self.store.effective("classroom", g)), g.get("id"))
             if plan.classroom:
                 i = self.cb_classroom.findData(plan.classroom.get("id"))
                 if i >= 0:
@@ -764,7 +1028,7 @@ class AdminWindow(QWidget):
             if not clean_groups:
                 self.cb_cleaning.addItem("请先在「小组管理」中添加小组", None)
             for g in clean_groups:
-                self.cb_cleaning.addItem(self._group_text(g), g.get("id"))
+                self.cb_cleaning.addItem(self._group_text(self.store.effective("cleaning", g)), g.get("id"))
             current = plan.areas[0][1] if plan.areas else None
             if current:
                 i = self.cb_cleaning.findData(current.get("id"))
@@ -774,18 +1038,31 @@ class AdminWindow(QWidget):
             self._update_cleaning_members()
 
             self.lb_last_switch.setText("距上次换组：" + self.store.last_switch_text)
+            self.cb_classroom.setEnabled(not web_only and bool(class_groups))
+            self.cb_cleaning.setEnabled(not web_only and bool(clean_groups))
             self.btn_next.setEnabled(self._advance_buttons_enabled("both"))
             self.btn_class_only.setEnabled(self._advance_buttons_enabled("classroom"))
             self.btn_clean_only.setEnabled(self._advance_buttons_enabled("cleaning"))
         finally:
             self._loading = False
+        self._refresh_auto_switch_banner()
 
     # ================================================================ 小组管理
     def _page_groups(self) -> QWidget:
         page = QWidget()
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(16, 16, 16, 16)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(16, 16, 16, 16)
+        outer.setSpacing(8)
+
+        title = QLabel("小组管理")
+        title.setObjectName("pageTitle")
+        outer.addWidget(title)
+
+        p = self._panel()
+        lay = QVBoxLayout(p)
+        lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(10)
+        outer.addWidget(p, 1)
 
         self.lb_groups_mode = QLabel("")
         self.lb_groups_mode.setObjectName("hint")
@@ -866,7 +1143,11 @@ class AdminWindow(QWidget):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(16, 16, 16, 16)
-        lay.setSpacing(12)
+        lay.setSpacing(8)
+
+        title = QLabel("清洁区")
+        title.setObjectName("pageTitle")
+        lay.addWidget(title)
 
         p = self._panel()
         v = QVBoxLayout(p)
@@ -920,6 +1201,10 @@ class AdminWindow(QWidget):
         lay = QVBoxLayout(page)
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(10)
+
+        title = QLabel("换组顺序")
+        title.setObjectName("pageTitle")
+        lay.addWidget(title)
 
         hint = QLabel("从当前值日组开始，接下来 14 次手动换组的顺序；不点「换下一组」就会一直保持当前组。")
         hint.setObjectName("hint")
@@ -993,6 +1278,10 @@ class AdminWindow(QWidget):
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(10)
 
+        title = QLabel("更换记录")
+        title.setObjectName("pageTitle")
+        lay.addWidget(title)
+
         p = self._panel()
         v = QVBoxLayout(p)
         v.setContentsMargins(16, 14, 16, 14)
@@ -1048,6 +1337,8 @@ class AdminWindow(QWidget):
 
         last = hist[0]
         label = self.KIND_LABELS.get(last.get("kind", ""), last.get("kind", ""))
+        if last.get("source"):
+            label += f"（{last.get('source')}）"
         when = self._history_time(last.get("at", ""))
         self.lb_history_summary.setText(
             f"上次更换：{when}（{elapsed_since(last.get('at', ''))}） · {label}")
@@ -1057,6 +1348,8 @@ class AdminWindow(QWidget):
         self.history_table.setRowCount(len(hist))
         for r, item in enumerate(hist):
             label = self.KIND_LABELS.get(item.get("kind", ""), item.get("kind", ""))
+            if item.get("source"):
+                label += f"（{item.get('source')}）"
             values = [self._history_time(item.get("at", "")), label]
             values.extend(self._history_change(item.get(pool)) for pool in pools)
             for c, text in enumerate(values):
@@ -1070,14 +1363,20 @@ class AdminWindow(QWidget):
         page = QWidget()
         page.setObjectName("settingsPage")
         outer = QVBoxLayout(page)
-        outer.setContentsMargins(10, 10, 10, 6)
-        outer.setSpacing(6)
+        outer.setContentsMargins(16, 12, 16, 12)
+        outer.setSpacing(8)
+        page_title = QLabel("设置")
+        page_title.setObjectName("pageTitle")
+        outer.addWidget(page_title)
 
         self.section = QButtonGroup(page)
         self.settings_stack = QStackedWidget()
-        nav = QHBoxLayout()
+        tabs_bar = QFrame()
+        tabs_bar.setObjectName("settingsTabs")
+        nav = QHBoxLayout(tabs_bar)
+        nav.setContentsMargins(6, 4, 6, 0)
         nav.setSpacing(2)
-        outer.addLayout(nav)
+        outer.addWidget(tabs_bar)
         outer.addWidget(self.settings_stack, 1)
 
         # 小组模式与方向
@@ -1190,11 +1489,13 @@ class AdminWindow(QWidget):
         lb_float_lock.setWordWrap(True)
         v2.addWidget(lb_float_lock)
 
-        self.ck_through = QCheckBox("锁定悬浮窗（鼠标穿透，点击直接落到桌面）")
+        self.ck_position = QCheckBox("锁定位置（可点按，不可拖动）")
+        self.ck_position.toggled.connect(lambda on: self._float_option("position_locked", on))
+        v2.addWidget(self.ck_position)
+        self.ck_through = QCheckBox("鼠标穿透（点击交给下层窗口）")
         self.ck_through.toggled.connect(self._toggle_click_through)
         v2.addWidget(self.ck_through)
-        lb_through = QLabel("开启后谁也点不到悬浮窗，适合防学生乱点；"
-                            "想在托盘图标右键菜单里取消锁定，或在这里关掉。")
+        lb_through = QLabel("鼠标和触摸都将穿透。点托盘菜单关闭穿透，或按 Ctrl+Alt+L。")
         lb_through.setObjectName("hint")
         lb_through.setWordWrap(True)
         v2.addWidget(lb_through)
@@ -1240,7 +1541,7 @@ class AdminWindow(QWidget):
             sample.clicked.connect(lambda checked=False, k=key: self._select_skin(k))
         vbg.addLayout(self.skin_grid)
         vbg.addLayout(orow)
-        self.lb_background = QLabel("默认背景（蓝灰玻璃）")
+        self.lb_background = QLabel("默认背景（Fluent 云白）")
         self.lb_background.setObjectName("hint")
         self.lb_background.setWordWrap(True)
         vbg.addWidget(self.lb_background)
@@ -1398,6 +1699,72 @@ class AdminWindow(QWidget):
         self.lb_remind_hint.setWordWrap(True)
         vr.addWidget(self.lb_remind_hint)
 
+        # 自动换组（默认关闭；只在本程序运行时生效）
+        pauto = self._panel()
+        vauto = QVBoxLayout(pauto)
+        vauto.setContentsMargins(16, 14, 16, 14)
+        vauto.setSpacing(10)
+        tauto = QLabel("自动换组")
+        tauto.setObjectName("sec")
+        vauto.addWidget(tauto)
+
+        self.lb_auto_switch_hint = QLabel(
+            "自动换组只在本程序运行时生效；开启后将在设定时间换到下一组，"
+            "错过不会补换；节假日请加入跳过日期。")
+        self.lb_auto_switch_hint.setObjectName("notice")
+        self.lb_auto_switch_hint.setWordWrap(True)
+        vauto.addWidget(self.lb_auto_switch_hint)
+
+        self.ck_auto_switch = QCheckBox("启用自动换组")
+        self.ck_auto_switch.setAccessibleName("启用自动换组")
+        self.ck_auto_switch.toggled.connect(self._toggle_auto_switch)
+        vauto.addWidget(self.ck_auto_switch)
+
+        trow = QHBoxLayout()
+        trow.setSpacing(8)
+        trow.addWidget(QLabel("换组时间"))
+        self.ed_auto_switch_time = QLineEdit("07:30")
+        self.ed_auto_switch_time.setMinimumHeight(38)
+        self.ed_auto_switch_time.setMaximumWidth(150)
+        self.ed_auto_switch_time.setPlaceholderText("HH:MM，如 07:30")
+        self.ed_auto_switch_time.setAccessibleName("自动换组时间")
+        self.ed_auto_switch_time.returnPressed.connect(self._save_auto_switch)
+        trow.addWidget(self.ed_auto_switch_time)
+        lb_time = QLabel("24 小时制 HH:MM")
+        lb_time.setObjectName("hint")
+        trow.addWidget(lb_time)
+        trow.addStretch(1)
+        vauto.addLayout(trow)
+
+        self.ck_auto_switch_weekdays = QCheckBox("只在周一至周五自动换组")
+        self.ck_auto_switch_weekdays.setAccessibleName("只在周一至周五自动换组")
+        self.ck_auto_switch_weekdays.setChecked(True)
+        vauto.addWidget(self.ck_auto_switch_weekdays)
+
+        lb_skip = QLabel("跳过日期（可留空）")
+        lb_skip.setObjectName("hint")
+        vauto.addWidget(lb_skip)
+        self.ed_auto_switch_skip = QPlainTextEdit()
+        self.ed_auto_switch_skip.setPlaceholderText(
+            "每行或用逗号、顿号分隔，格式 YYYY-MM-DD；这些日期不自动换组，适合节假日/调休")
+        self.ed_auto_switch_skip.setFixedHeight(72)
+        self.ed_auto_switch_skip.setAccessibleName("跳过日期")
+        vauto.addWidget(self.ed_auto_switch_skip)
+
+        self.lb_auto_switch_state = QLabel("")
+        self.lb_auto_switch_state.setObjectName("hint")
+        self.lb_auto_switch_state.setWordWrap(True)
+        vauto.addWidget(self.lb_auto_switch_state)
+
+        arow_btn = QHBoxLayout()
+        arow_btn.addStretch(1)
+        self.btn_auto_switch_save = QPushButton("保存自动换组设置")
+        self.btn_auto_switch_save.setObjectName("primary")
+        self.btn_auto_switch_save.setMinimumHeight(38)
+        self.btn_auto_switch_save.clicked.connect(self._save_auto_switch)
+        arow_btn.addWidget(self.btn_auto_switch_save)
+        vauto.addLayout(arow_btn)
+
         # AI 助手
         pai = self._panel()
         vai = QVBoxLayout(pai)
@@ -1465,7 +1832,7 @@ class AdminWindow(QWidget):
         brow2.addWidget(self.btn_ai_test)
         brow2.addStretch(1)
         vai.addLayout(brow2)
-        self.ck_search = QCheckBox("本地模型允许联网搜索（必应）")
+        self.ck_search = QCheckBox("允许小值联网搜索（必应）")
         self.ck_search.toggled.connect(self._toggle_search)
         vai.addWidget(self.ck_search)
 
@@ -1481,6 +1848,11 @@ class AdminWindow(QWidget):
         vu.setSpacing(10)
         tu = QLabel("版本更新")
         tu.setObjectName("sec")
+        self.web_button = QPushButton("官网与远程管理…")
+        # 桌面离线版不提供网站与远程管理入口；保留对象名兼容旧测试/数据。
+        self.web_button.setVisible(False)
+        self.web_button.setEnabled(False)
+        vu.addWidget(self.web_button)
         vu.addWidget(tu)
         self.ck_update = QCheckBox("启动时及每 6 小时检查更新")
         self.ck_update.toggled.connect(self._toggle_update_check)
@@ -1555,7 +1927,8 @@ class AdminWindow(QWidget):
         drow2.addStretch(1)
         v5.addLayout(drow2)
         sections = [("排班", (p, p5)), ("悬浮窗", (p2,)), ("外观", (pbg,)),
-                    ("提醒", (pr, pci)), ("助手", (pai,)), ("系统", (pu, p3, psec))]
+                    ("提醒", (pr, pci)), ("助手", (pai,)),
+                    ("系统", (pu, p3, psec)), ("自动换组", (pauto,))]
         for index, (name, panels) in enumerate(sections):
             button = QPushButton(name)
             button.setObjectName("category")
@@ -1632,6 +2005,7 @@ class AdminWindow(QWidget):
             for key, box in self.float_fields.items():
                 box.setChecked(bool(s.get(key, True)))
             self.name_scale.setCurrentIndex(self.name_scale.findData(s.get("float_scale", 1.0)))
+            self.ck_position.setChecked(bool(s.get("position_locked")))
             self.ck_through.setChecked(bool(s.get("click_through", False)))
             self.ck_remind.setChecked(bool(s.get("remind_native", False)))
             self.ck_remind_weekend.setChecked(bool(s.get("remind_skip_weekend", True)))
@@ -1665,6 +2039,200 @@ class AdminWindow(QWidget):
             self._refresh_ai_state()
         finally:
             self._loading = False
+        self._refresh_auto_switch_ui()
+
+    # ---------------------------------------------------------------- 自动换组
+    def _auto_service(self, create: bool = False):
+        """取 store.auto_switch 上的服务；只在用户主动操作时按需新建。"""
+        svc = getattr(self.store, "auto_switch", None)
+        if svc is None and create:
+            try:
+                from .auto_switch import AutoSwitchService
+                svc = AutoSwitchService(self.store, parent=self)
+            except Exception as exc:
+                logging.exception("初始化自动换组服务失败")
+                QMessageBox.warning(self, "自动换组不可用",
+                                    f"无法初始化自动换组服务：\n{exc}")
+                return None
+            self.store.auto_switch = svc
+        if svc is not None:
+            self._bind_auto_service(svc)
+        return svc
+
+    def _bind_auto_service(self, svc) -> None:
+        old = getattr(self, "_auto_service_obj", None)
+        if old is svc:
+            return
+        if old is not None:
+            try:
+                old.changed.disconnect(self.refresh_auto_switch)
+            except Exception:
+                pass
+        try:
+            svc.changed.connect(self.refresh_auto_switch)
+        except Exception:
+            logging.exception("连接自动换组 changed 信号失败")
+        self._auto_service_obj = svc
+
+    def refresh_auto_switch(self, *_args) -> None:
+        """服务配置变化 / 外部刷新入口：同步设置页控件与当前值日提示条。"""
+        self._refresh_auto_switch_ui()
+        # 自动换组成功后会写入 history[0]["source"]="自动"；如果正好打开着更换记录，
+        # 立即重绘，让“（自动）”标签无需切换页签就能出现。
+        try:
+            if self.tabs.currentIndex() == 4:
+                self.refresh_history()
+        except Exception:
+            pass
+
+    def _refresh_auto_switch_ui(self) -> None:
+        if not hasattr(self, "ck_auto_switch"):
+            return
+        svc = self._auto_service()
+        prev = self._loading
+        self._loading = True
+        try:
+            if svc is None:
+                self.ck_auto_switch.setChecked(False)
+                self.ed_auto_switch_time.setText("07:30")
+                self.ck_auto_switch_weekdays.setChecked(True)
+                self.ed_auto_switch_skip.setPlainText("")
+                self.lb_auto_switch_state.setText(
+                    "自动换组尚未启用（默认关闭）；首次开启或保存时会载入自动换组配置。")
+            else:
+                try:
+                    enabled = bool(svc.enabled)
+                    time_text = str(svc.time_text or "07:30")
+                    weekdays = bool(svc.weekdays_only)
+                    skip = list(svc.skip_dates or [])
+                except Exception as exc:
+                    self.lb_auto_switch_state.setText(f"读取自动换组配置失败：{exc}")
+                else:
+                    self.ck_auto_switch.setChecked(enabled)
+                    self.ed_auto_switch_time.setText(time_text)
+                    self.ck_auto_switch_weekdays.setChecked(weekdays)
+                    self.ed_auto_switch_skip.setPlainText("\n".join(skip))
+                    try:
+                        state = svc.hint_text()
+                    except Exception:
+                        state = "自动换组已开启。" if enabled else "自动换组未开启（默认关闭）。"
+                    if getattr(svc, "load_error", ""):
+                        state = f"{svc.load_error}\n{state}"
+                    self.lb_auto_switch_state.setText(state)
+        finally:
+            self._loading = prev
+        self._refresh_auto_switch_banner()
+
+    def _refresh_auto_switch_banner(self) -> None:
+        banner = getattr(self, "lb_auto_switch_banner", None)
+        if banner is None:
+            return
+        svc = getattr(self.store, "auto_switch", None)
+        if svc is None:
+            banner.setVisible(False)
+            return
+        try:
+            if not bool(svc.enabled):
+                banner.setVisible(False)
+                return
+            time_text = str(svc.time_text or "07:30")
+            weekdays = bool(svc.weekdays_only)
+            skip_n = len(svc.skip_dates or [])
+        except Exception:
+            banner.setVisible(False)
+            return
+        bits = []
+        if weekdays:
+            bits.append("仅工作日")
+        if skip_n:
+            bits.append(f"跳过 {skip_n} 天")
+        suffix = f"（{'，'.join(bits)}）" if bits else ""
+        paused = " · 仅网页换组期间暂停" if self._web_only_locked() else ""
+        banner.setText(f"自动换组已开启：每天 {time_text}{suffix}{paused}")
+        banner.setVisible(True)
+
+    def _revert_auto_checkbox(self) -> None:
+        svc = getattr(self.store, "auto_switch", None)
+        actual = bool(getattr(svc, "enabled", False)) if svc is not None else False
+        self.ck_auto_switch.blockSignals(True)
+        try:
+            self.ck_auto_switch.setChecked(actual)
+        finally:
+            self.ck_auto_switch.blockSignals(False)
+
+    def _toggle_auto_switch(self, on: bool) -> None:
+        if self._loading:
+            return
+        svc = self._auto_service(create=True)
+        if svc is None:
+            self._revert_auto_checkbox()
+            return
+        if on and not getattr(self, "_auto_switch_confirmed", False):
+            answer = QMessageBox.question(
+                self, "启用自动换组",
+                "自动换组只在本程序运行时生效；开启后将在设定时间换到下一组，"
+                "错过不会补换；节假日请加入跳过日期。\n\n"
+                "该功能默认关闭。确定要开启自动换组吗？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes:
+                self._revert_auto_checkbox()
+                return
+            self._auto_switch_confirmed = True
+        try:
+            svc.set_enabled(bool(on))
+        except Exception as exc:
+            logging.exception("切换自动换组失败")
+            self._revert_auto_checkbox()
+            QMessageBox.warning(self, "自动换组设置失败",
+                                f"无法保存自动换组设置：\n{exc}")
+            self._refresh_auto_switch_ui()
+            return
+        if bool(svc.enabled) != bool(on):
+            reason = getattr(svc, "save_error", "") or "无法保存自动换组配置"
+            self._revert_auto_checkbox()
+            QMessageBox.warning(self, "自动换组设置失败",
+                                f"无法保存自动换组设置：\n{reason}")
+        self._refresh_auto_switch_ui()
+
+    def _save_auto_switch(self) -> None:
+        if self._loading:
+            return
+        svc = self._auto_service(create=True)
+        if svc is None:
+            return
+        time_text = self.ed_auto_switch_time.text().strip()
+        weekdays = self.ck_auto_switch_weekdays.isChecked()
+        skip_text = self.ed_auto_switch_skip.toPlainText()
+
+        def fail(message: str) -> None:
+            QMessageBox.warning(self, "自动换组设置失败",
+                                f"保存自动换组设置失败：\n{message}")
+            self._refresh_auto_switch_ui()
+
+        try:
+            ok, msg = svc.set_time(time_text)
+        except Exception as exc:
+            ok, msg = False, str(exc) or "保存失败"
+        if not ok:
+            fail(msg)
+            return
+        try:
+            svc.set_weekdays_only(bool(weekdays))
+        except Exception as exc:
+            fail(str(exc) or "保存失败")
+            return
+        if bool(svc.weekdays_only) != bool(weekdays):
+            fail(getattr(svc, "save_error", "") or "无法保存自动换组配置")
+            return
+        try:
+            ok, msg = svc.set_skip_dates(skip_text)
+        except Exception as exc:
+            ok, msg = False, str(exc) or "保存失败"
+        if not ok:
+            fail(msg)
+            return
+        self._refresh_auto_switch_ui()
+        self.lb_auto_switch_state.setText("已保存。" + self.lb_auto_switch_state.text())
 
     def _float_option(self, key, value):
         if not self._loading:
@@ -1903,7 +2471,7 @@ class AdminWindow(QWidget):
         self.key_label.setVisible(not local)
         self.ed_ai_key.setVisible(not local)
         self.btn_models.setVisible(local)
-        self.ck_search.setVisible(local)
+        self.ck_search.setVisible(True)
         self.ck_search.setChecked(bool(s.get("ai_search", False)))
         self.ed_ai_endpoint.setPlaceholderText("http://127.0.0.1:11434" if local else "https://api.example.com/v1")
         self.ed_ai_model.setPlaceholderText("Ollama 模型名" if local else "API 模型名")
@@ -1929,7 +2497,7 @@ class AdminWindow(QWidget):
     def _toggle_ai(self, on: bool):
         if self._loading:
             return
-        self.store.set_setting("ai_enabled", bool(on), notify=False)
+        self.store.set_setting("ai_enabled", bool(on))
         self._refresh_ai_state()
 
     def _change_ai_provider(self, _idx: int):

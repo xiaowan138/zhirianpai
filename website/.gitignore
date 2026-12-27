@@ -1,0 +1,5 @@
+/config.php
+/storage/
+*.cdbackup
+*.log
+*.sql.gz
