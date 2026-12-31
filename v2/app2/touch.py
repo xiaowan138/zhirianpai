@@ -37,8 +37,12 @@ def _remember_touch(point):
 class TouchDragScroller(QObject):
     """把鼠标/触摸拖动翻译成滚动条移动；轻点仍转发给原控件。"""
 
-    def __init__(self, area: QAbstractScrollArea):
+    def __init__(self, area: QAbstractScrollArea, *, max_flick: float = MAX_FLICK,
+                 friction: float = FRICTION, gain: float = INERTIA_GAIN):
         super().__init__(area)
+        self._max_flick = max(0.4, float(max_flick))
+        self._friction = max(0.70, min(0.98, float(friction)))
+        self._gain = max(0.0, min(1.2, float(gain)))
         self.area = area
         self._viewport = area.viewport()
         self._content = area.widget() if isinstance(area, QScrollArea) else None
@@ -48,6 +52,13 @@ class TouchDragScroller(QObject):
         for w in self._targets:
             w.setAttribute(Qt.WA_AcceptTouchEvents, True)
             w.installEventFilter(self)
+        # 正文里的输入框、列表、按钮在触屏上会抢先拿到 TouchUpdate（比如 QLineEdit
+        # 把手指拖动当成选字），导致外层滚动区收不到事件。这里把内容区所有后代控件
+        # 都纳入触摸过滤，并用 ChildAdded 覆盖刷新时重建出来的新行。
+        if self._content is not None:
+            self._content.installEventFilter(self)
+            for w in self._content.findChildren(QWidget):
+                self._watch(w)
 
         # 鼠标拖动状态
         self._pressed = False
@@ -73,7 +84,24 @@ class TouchDragScroller(QObject):
         self._inertia.timeout.connect(self._step_inertia)
 
     def _mine(self, obj) -> bool:
-        return any(obj is t for t in self._targets)
+        if any(obj is t for t in self._targets):
+            return True
+        content = self._content
+        if content is None or not isValid(content) or not isValid(obj):
+            return False
+        try:
+            return isinstance(obj, QWidget) and (obj is content or content.isAncestorOf(obj))
+        except RuntimeError:
+            return False
+
+    def _watch(self, widget: QWidget) -> None:
+        if widget is None:
+            return
+        try:
+            widget.setAttribute(Qt.WA_AcceptTouchEvents, True)
+            widget.installEventFilter(self)
+        except RuntimeError:
+            pass
 
     # ---------------------------------------------------------------- 工具
     def _ancestor(self, widget, cls):
@@ -117,6 +145,13 @@ class TouchDragScroller(QObject):
         if et in (QEvent.TouchBegin, QEvent.TouchUpdate,
                   QEvent.TouchEnd, QEvent.TouchCancel):
             return self._handle_touch(ev, obj)
+        if et == QEvent.ChildAdded and obj is self._content:
+            child = ev.child()
+            if isinstance(child, QWidget):
+                self._watch(child)
+                for w in child.findChildren(QWidget):
+                    self._watch(w)
+            return False
 
         # ---------------- 鼠标
         if et in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) \
@@ -156,7 +191,7 @@ class TouchDragScroller(QObject):
 
             dt = max(1, self._clock.restart())
             dy = pos.y() - self._last_global.y()
-            instant = max(-MAX_FLICK, min(MAX_FLICK, -dy / dt))
+            instant = max(-self._max_flick, min(self._max_flick, -dy / dt))
             self._velocity = self._velocity * 0.7 + instant * 0.3
             self._last_global = pos
 
@@ -198,7 +233,7 @@ class TouchDragScroller(QObject):
             self._velocity = 0.0
             self._clock.start()
 
-            self._touch_target = self._deep_child(obj, p.position())
+            self._touch_target = self._target_at(p.globalPosition())
             w = self._touch_target
             if w is not None and hasattr(w, "touch_begin"):
                 w.touch_begin()
@@ -235,7 +270,7 @@ class TouchDragScroller(QObject):
 
             dt = max(1, self._clock.restart())
             dy = pos.y() - self._touch_last.y()
-            instant = max(-MAX_FLICK, min(MAX_FLICK, -dy / dt))
+            instant = max(-self._max_flick, min(self._max_flick, -dy / dt))
             self._velocity = self._velocity * 0.7 + instant * 0.3
             self._touch_last = pos
             self._set_positions(self._press_v - delta.y(), self._press_h - delta.x())
@@ -301,7 +336,7 @@ class TouchDragScroller(QObject):
             hb.setValue(int(round(horizontal)))
 
     def _start_inertia(self) -> None:
-        self._velocity *= INERTIA_GAIN
+        self._velocity *= self._gain
         vb = self.area.verticalScrollBar()
         if vb.maximum() > vb.minimum() and abs(self._velocity) > 0.15:
             self._inertia.start()
@@ -322,7 +357,19 @@ class TouchDragScroller(QObject):
             self._inertia.stop()
             self._velocity = 0.0
             return
-        self._velocity *= FRICTION
+        self._velocity *= self._friction
+
+    def _target_at(self, global_pos: QPointF):
+        """按全局坐标找触摸下面最深的子控件（不依赖事件由哪个控件收到）。"""
+        root = self._content or self._viewport
+        local = root.mapFromGlobal(global_pos.toPoint())
+        child = self._deep_child(root, QPointF(local))
+        if child is root:
+            # 有些控件（输入框、文本区）会自己接收触摸事件，此时从窗口层级再确认一次
+            w = QApplication.widgetAt(global_pos.toPoint())
+            if w is not None and (root is w or root.isAncestorOf(w)):
+                return w
+        return child
 
 
 class TouchTapForwarder(QObject):
@@ -554,7 +601,31 @@ def enable_global_touch(app: QApplication | None = None) -> None:
         app._touch_forwarder = TouchTapForwarder(app)
 
 
-def enable_touch_scroll(area: QAbstractScrollArea) -> None:
-    """给滚动区域启用触屏拖动（幂等，可重复调用）"""
-    if getattr(area, "_touch_scroller", None) is None:
-        area._touch_scroller = TouchDragScroller(area)
+def enable_touch_scroll(area: QAbstractScrollArea, *,
+                        max_flick: float | None = None,
+                        friction: float | None = None,
+                        gain: float | None = None) -> TouchDragScroller:
+    """给滚动区域启用触屏拖动（幂等，可重复调用）。
+
+    指定 max_flick / friction / gain 时总是应用到已有实例，便于单独调整
+    快捷切换面板的滑动速度；都不指定时只创建一次。
+    """
+    scroller = getattr(area, "_touch_scroller", None)
+    if scroller is None:
+        kwargs = {}
+        if max_flick is not None:
+            kwargs["max_flick"] = max_flick
+        if friction is not None:
+            kwargs["friction"] = friction
+        if gain is not None:
+            kwargs["gain"] = gain
+        scroller = TouchDragScroller(area, **kwargs)
+        area._touch_scroller = scroller
+    else:
+        if max_flick is not None:
+            scroller._max_flick = max(0.4, float(max_flick))
+        if friction is not None:
+            scroller._friction = max(0.70, min(0.98, float(friction)))
+        if gain is not None:
+            scroller._gain = max(0.0, min(1.2, float(gain)))
+    return scroller

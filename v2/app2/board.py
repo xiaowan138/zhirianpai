@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QGridLayou
     QHBoxLayout, QLabel, QListWidget, QMessageBox, QPlainTextEdit, QPushButton,
     QScrollArea, QVBoxLayout, QWidget)
 from .data import members_text, split_members
+from .touch import enable_touch_scroll
 
 
 class Bucket(QListWidget):
@@ -21,6 +22,8 @@ class Bucket(QListWidget):
             QListWidget::item:selected {background:#356496;color:white}""")
         self.addItems(names)
         self.itemClicked.connect(lambda _: board.pick(self))
+        # 触屏上下滑动小组列表（Windows 上列表默认只响应滚轮）
+        enable_touch_scroll(self, max_flick=1.6, friction=0.82, gain=0.6)
 
     def startDrag(self, actions):
         if self.currentItem() is None:
@@ -78,6 +81,8 @@ class RosterBoard(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(host)
+        enable_touch_scroll(scroll)
+        self.scroll = scroll
         self.dest = QComboBox()
         self.dest.setMinimumContentsLength(8)
         self.dest.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)

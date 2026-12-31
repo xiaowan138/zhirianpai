@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "website"
 DIST = ROOT / "v2" / "dist2"
 DEFAULT_KEY = ROOT / "handoff" / "site-update-signing-key.pem"
-DEFAULT_INSTALLER = DIST / "V2.0.4" / "ClassDuty2-Setup-2.0.4-win-x64.exe"
+DEFAULT_INSTALLER = DIST / "V2.0.5" / "ClassDuty2-Setup-2.0.5-win-x64.exe"
 PUBKEY_FILE = WEB / "update_pubkey.php"
 ROOT_FILES = (
     "admin.php", "admin_lib.php", "devices.php", "verify.php", "homepage.json",
@@ -35,7 +35,7 @@ PUBLIC_SUFFIXES = {".php", ".html", ".css", ".js", ".svg", ".png", ".jpg", ".jpe
 FORBIDDEN_HINTS = {".exe", ".zip", ".phar"}
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:\.\d+)?$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-HASH_RE = re.compile(r"const hash='[a-f0-9]{64}';")
+HASH_RE = re.compile(r"const hash='(?:[a-f0-9]{64}|__INSTALLER_SHA256__)';")
 
 
 def sha256(data: bytes) -> str:

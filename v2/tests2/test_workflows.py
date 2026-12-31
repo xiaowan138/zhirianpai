@@ -43,10 +43,12 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, APPDATA=tmp, L
     admin.cb_scope.setCurrentIndex(admin.cb_scope.findData("both"))
     admin.cb_cleaning_direction.setCurrentIndex(admin.cb_cleaning_direction.findData("reverse"))
     admin.refresh_preview()
-    assert admin.table.rowCount() == 14 and admin.table.item(1, 2).text() == "第3组"
+    # 清洁区倒序时只改展示顺序：实际轮换仍从第3组开始，界面按值日顺序显示为第1组
+    assert admin.table.rowCount() == 14 and admin.table.item(1, 2).text() == "第1组"
     assert store.advance()
     assert store.current_cleaning()["id"] == "g3"
     admin.refresh_history()
+    # 历史记录仍保留内部倒序名称（数据不变）
     assert admin.history_table.item(0, 3).text() == "第1组 → 第3组"
     admin.cb_group_mode.setCurrentIndex(admin.cb_group_mode.findData("separate"))
     original = copy.deepcopy(store.groups)

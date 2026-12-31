@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""值日安排 V2.0.4 · 桌面离线版程序入口
+"""值日安排 V2.0.5 · 桌面程序入口
 
-不创建网站远程管理对象，不显示官网、配对与远程解绑入口；
-方案 A「管理台」和所有值日排班、提醒、自动换组、小值功能都在本机完成。
+日常排班、提醒、自动换组、小值都在本机完成；可选连接官方统一官网
+（扫码绑定/自动匹配），不要求自己部署网站。
 数据目录：%APPDATA%\\ClassDuty2，可与旧版共存。
 """
 from __future__ import annotations
@@ -70,7 +70,8 @@ def main() -> int:
     if store.load_error:
         QMessageBox.warning(None, "无法打开值日安排", store.load_error)
         return 1
-    # 离线版没有网页控制台；清除旧版本可能留下的“仅网页换组”锁定。
+    # 新版支持官网扫码绑定；如果旧版本留下“仅网页换组”锁定而当前未连接官网，
+    # 则清除锁定，避免没有网页可解锁。已连接官网的电脑保持原设置。
     from app2.offline import prepare_offline_store
     prepare_offline_store(store)
     store.save_failed.connect(lambda text: QMessageBox.warning(None, "保存失败", text))
@@ -106,8 +107,16 @@ def main() -> int:
                     child.reject()
             admin.hide()
 
+    from app2.portal import Portal
+    store.portal = Portal(store, close_admin)
+
     def open_admin() -> None:
+        start_policy = store.portal.config
+        if not store.portal.allow(fw):
+            return
         if not _unlock("请输入管理密码后才能修改设置"):
+            return
+        if store.portal.config is not start_policy:
             return
         window = get_admin()
         window.show()
@@ -158,6 +167,8 @@ def main() -> int:
     menu.addSeparator()
     act_admin = menu.addAction("打开管理界面")
     act_admin.triggered.connect(open_admin)
+    menu.addAction("打开官网 / 扫码绑定设备").triggered.connect(lambda: store.portal.show_dialog(fw))
+    menu.addAction("远程管理 · 恢复码解绑").triggered.connect(lambda: store.portal.recover(fw))
     menu.addSeparator()
     fixed = menu.addAction("锁定位置")
     fixed.setCheckable(True)
@@ -314,7 +325,14 @@ def main() -> int:
     # 首次启动时先问最少的三件事，填完立刻能用；之后不再打扰
     def _maybe_onboard() -> None:
         from app2.onboard import OnboardWizard, should_onboard
-        if not should_onboard(store):
+        autobind = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--autobind=')), '')
+        if autobind and not store.portal.bound and _unlock():
+            from urllib.parse import unquote
+            if store.portal.auto_bind(unquote(autobind), '教室电脑'):
+                return
+        if '--connect' in sys.argv and not store.portal.bound and _unlock():
+            store.portal.show_dialog(fw, auto_connect=True)
+        if store.portal.bound or store.portal.pending or not should_onboard(store):
             return
         wiz = OnboardWizard(store, fw)
         if wiz.exec() == wiz.DialogCode.Accepted:

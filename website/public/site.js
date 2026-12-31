@@ -76,7 +76,10 @@ $('send').onclick=run(async()=>{
 });
 $('credentials').onsubmit=run(async()=>{
   $('submit').disabled=true;
-  try{await api(registration?'register':'login',{email:$('email').value,password:$('password').value,code:$('code').value});location.reload();}
+  try{await api(registration?'register':'login',{email:$('email').value,password:$('password').value,code:$('code').value});
+    if(registration){try{localStorage.removeItem('duty-tour-done');}catch{}}
+    if(pendingBind()){session=await api('session');syncSessionUI();await confirmPendingBind();}
+    location.reload();}
   finally{$('submit').disabled=false;}
 });
 
@@ -85,11 +88,13 @@ async function pairing(action,data){
   $('paircode').value=result.code;
   $('quickInstall').hidden=!result.device;
   if(result.device){
-    const hash='24ce7254fccb6861713a98cf7ac2bcfc89ceb890e87bfabc219e731f80e341e7';
-    if(location.protocol!=='https:'||!/^[a-z0-9.-]+$/i.test(location.hostname)||!/^[a-f0-9]{64}$/i.test(hash)){
-      $('copyCmd').disabled=true;$('installCmd').value='请在 HTTPS 站点部署完整安装包并配置校验值';
+    const hash='__INSTALLER_SHA256__';
+    const setup='ClassDuty2-Setup-2.0.5-win-x64.exe';
+    if(!/^[a-f0-9]{64}$/i.test(hash)||location.protocol!=='https:'){
+      $('copyCmd').disabled=true;$('installCmd').value='请联系站长获取安装包；或下载安装后，在电脑的「设置 → 官网与远程管理」点「生成绑定二维码」扫码绑定。';
     }else{
-      $('installCmd').value=`powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $f=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()+'.exe'); Invoke-WebRequest -UseBasicParsing -Uri '${location.origin}/ClassDuty2-Setup-2.0.4-win-x64.exe' -OutFile $f; if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne '${hash}'){throw 'Installer checksum mismatch'}; Start-Process -FilePath $f -ArgumentList '--connect'"`;
+      const autobind=encodeURIComponent(result.code);
+      $('installCmd').value=`powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $f=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()+'.exe'); Invoke-WebRequest -UseBasicParsing -Uri '${location.origin}/${setup}' -OutFile $f; if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne '${hash}'){throw 'Installer checksum mismatch'}; Start-Process -FilePath $f -ArgumentList '--connect','--autobind=${autobind}'"`;
     }
   }
   $('pairing').showModal();await refresh();
@@ -190,14 +195,16 @@ async function refresh(){
   deviceCount=data.devices.length;
   $('stats').textContent=`用户编号 ${session.uid}　·　已绑定 ${data.devices.length} 台设备　·　注册于 ${session.created.slice(0,10)}`;
   $('devices').replaceChildren();data.devices.forEach(d=>render(d,data.time));
-  if(!data.devices.length)add($('devices'),'div','尚未连接教室电脑。请生成配对码，在电脑的「设置 → 系统 → 官网与远程管理」中粘贴。','empty');
+  if(!data.devices.length)add($('devices'),'div','还没有连接教室电脑。点「新建设备」获取安装命令，或让电脑打开「连接官网」后用扫码绑定。','empty');
 }
 $('refresh').onclick=run(refresh);
 run(async()=>{
-  session=await api('session');if(!session.email){syncSessionUI();return;}
-  syncSessionUI();
+  session=await api('session');syncSessionUI();
+  if(!session.email){await handleBindLink();return;}
   if(location.hash==='#feedback')await showReports();
   await refresh();setInterval(run(async()=>{if(!document.hidden&&!document.querySelector('dialog[open]'))await refresh();}),8000);
+  try{await handleBindLink();}catch{}
+  maybeAutoTour();
 })();
 
 function setTheme(dark){
@@ -321,11 +328,11 @@ function optionsForm(opts,send){
   deviceForm('应用设置','保存到电脑',fields=>{
     const read={};
     const sections=[['换组权限',{web_only_switch:'仅网页换组（禁用本机手动切换并暂停自动换组）'}],
-      ['悬浮窗',{position_locked:'锁定位置',click_through:'鼠标穿透',always_on_top:'置顶',show_members:'成员姓名',show_date:'日期',show_weekday:'星期',show_elapsed:'换组间隔',float_switch_locked:'换组需要方向解锁'}],
+      ['悬浮窗',{position_locked:'锁定位置',click_through:'鼠标穿透',always_on_top:'置顶',show_members:'成员姓名',show_date:'日期',show_weekday:'星期',show_elapsed:'换组间隔',float_switch_locked:'换组需要方向解锁',float_resize_locked:'锁定放大缩小',show_penalty_on_float:'悬浮窗显示被罚小组'}],
       ['排班与外观',{cleaning_paired:'清洁区两组同时值日',cleaning_direction:'共用名单清洁区方向',classroom_layout:'教室显示',skin:'主题',opacity:'不透明度 (%)',float_scale:'姓名大小'}],
       ['提醒',{remind_native:'本机提醒',remind_skip_weekend:'周末不提醒',remind_classisland:'插件提醒',remind_times:'时间，如 07:40,16:20',remind_silent:'静音，如 12:00-13:30'}],
       ['动画',{anim_enabled:'启用动画',anim_splash:'开机动画',anim_switch:'换组淡入',anim_entrance:'入场动画',anim_low_power:'低性能模式'}]];
-    const choices={cleaning_direction:{forward:'正序',reverse:'倒序'},classroom_layout:{single:'当前组',paired:'两组同时值日',side:'并排预览',stack:'上下预览',current_next:'下方预览'},skin:{glass:'雾面玻璃',teal:'墨绿磨砂',warm:'暖灯深灰',chalk:'黑板报',paper:'纸白值日册',exercise:'作业本',sticky:'便签墙',kraft:'牛皮纸档案',linen:'青瓷',contrast:'黑白投影',berry:'梅子紫',blueprint:'蓝图'},float_scale:{0.75:'75%',0.9:'90%',1:'100%',1.1:'110%',1.25:'125%',1.5:'150%'}};
+    const choices={cleaning_direction:{forward:'正序',reverse:'倒序'},classroom_layout:{single:'当前组',paired:'两组同时值日',side:'并排预览',stack:'上下预览',current_next:'下方预览'},skin:{glass:'雾面玻璃',teal:'墨绿磨砂',warm:'暖灯深灰',chalk:'黑板报',paper:'纸白值日册',exercise:'作业本',sticky:'便签墙',kraft:'牛皮纸档案',linen:'青瓷',contrast:'黑白投影',berry:'梅子紫',blueprint:'蓝图',fluent:'云白管理台'},float_scale:{0.75:'75%',0.9:'90%',1:'100%',1.1:'110%',1.25:'125%',1.5:'150%'}};
     for(const [title,items] of sections){
       add(fields,'h3',title);
       if(title==='换组权限'&&!('web_only_switch' in opts)){
@@ -355,4 +362,180 @@ function optionsForm(opts,send){
       return send('preferences','',{changes});
     };
   });
+}
+
+/* ---------------------------------------------------------------------
+   扫码 / 自动绑定：桌面端发起请求后，这里显示待确认列表。
+   用户登录后在控制台确认，桌面端自动拿到设备凭证，不再手输配对码。
+--------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------
+   可视化新手引导：圈住页面元素 + 气泡说明 + 下一步
+   教程内容按当前登录状态切换：首页/登录/控制台。
+--------------------------------------------------------------------- */
+const TOUR_HOME=[
+  {sel:'.hero-cta a.btn-primary',title:'第一步：下载并安装桌面程序',text:'老师先在教室电脑上安装值日安排，打开后就能看到悬浮窗。日常排班、自动换组和提醒都在本机完成，不需要登录网站也能用。'},
+  {sel:'#access',title:'第二步：登录或注册账号',text:'官网是官方统一部署的站点，所有学校共用同一个网站，不需要每个学校自己部署。点这里登录；第一次使用可以注册账号，并完成邮箱验证。'},
+  {sel:'#guide',title:'第三步：用扫码绑定连接电脑',text:'在电脑的「值日安排 → 设置 → 官网与远程管理」点「生成绑定二维码」，再用手机扫码或打开官网，在控制台确认绑定即可，电脑会自动连上，不用手动输入配对码。'},
+  {sel:'#download',title:'第四步：下载安装包',text:'也可以直接到下载区拿到 Windows 安装包；下载后请核对页面给出的 SHA-256 校验值。'}
+];
+const TOUR_CONSOLE=[
+  {sel:'#reserve',title:'① 新建设备或安装软件',text:'点「新建设备」填写教室名称，网站会给出安装命令。也可以直接到官网下载安装桌面程序；装好后用扫码绑定连接官网。',prepare:()=>closeAllDialogs()},
+  {sel:'#pair',title:'② 扫码绑定（推荐）',text:'在电脑上打开「值日安排 → 设置 → 官网与远程管理」，点「生成绑定二维码」；用手机扫一扫或打开链接，在官网确认后电脑会自动连接。不需要手动输入配对码，旧版配对码入口仍作为备用。',prepare:()=>{}},
+  {sel:'#devices .device-card, #devices .empty',title:'③ 设备卡片',text:'已绑定的教室电脑显示在这里。在线时可以调整本轮成员、切换小组、设置显示范围和远程选项；看到「已应用」才算设备确认。'},
+  {sel:'#sideFeedback',title:'问题反馈',text:'遇到问题时，在「问题反馈」里提交 Bug；处理进度只有你和站长能看到，请不要填写学生姓名或密码。'},
+  {sel:'#sideCenter',title:'用户中心',text:'在用户中心可以修改昵称和密码、查看绑定设备数量。修改密码后其他会话与未用配对码会失效。'},
+  {sel:'#tourStart',title:'随时重看新手引导',text:'以后想再看这份引导，点控制台顶部的「新手引导」按钮就行。'}
+];
+let tourState=null;
+
+function closeAllDialogs(){
+  document.querySelectorAll('dialog[open]').forEach(d=>{try{d.close();}catch{}});
+}
+function tourItems(){
+  const online=!!session?.email;
+  return (online?TOUR_CONSOLE:TOUR_HOME).map(item=>({...item}));
+}
+function tourPick(items){
+  return items.find(item=>{
+    if(item.optional)return true;
+    if(item.hidden)return !session?.email;
+    return document.querySelector(item.sel);
+  });
+}
+function positionTour(){
+  if(!tourState)return;
+  const {item,items,index}=tourState;
+  const ring=$('tourRing'),card=$('tourCard');
+  if(item.hidden){ring.hidden=true;}
+  else{
+    const el=document.querySelector(item.sel);
+    if(el){
+      const r=el.getBoundingClientRect();
+      const pad=6;
+      ring.hidden=false;
+      ring.style.left=Math.max(0,r.left-pad)+'px';
+      ring.style.top=Math.max(0,r.top-pad)+'px';
+      ring.style.width=Math.max(8,r.width+pad*2)+'px';
+      ring.style.height=Math.max(8,r.height+pad*2)+'px';
+      const vw=window.innerWidth,vh=window.innerHeight;
+      const cw=Math.min(340,vw-24),ch=card.offsetHeight||170;
+      let left=r.left+r.width+14;
+      if(left+cw>vw-10)left=r.left-cw-14;
+      if(left<10)left=Math.min(vw-cw-10,Math.max(10,r.left));
+      let top=Math.min(vh-ch-10,Math.max(10,r.top));
+      if(r.top+r.height+14+ch<vh-10)top=r.top+r.height+14;
+      card.style.left=left+'px';card.style.top=top+'px';
+    }else{ring.hidden=true;}
+  }
+  $('tourStep').textContent=String(index+1);
+  $('tourTotal').textContent=String(items.length);
+  $('tourTitle').textContent=item.title;
+  $('tourText').textContent=item.text;
+  $('tourPrev').disabled=index===0;
+  $('tourNext').textContent=index===items.length-1?'完成':'下一步';
+}
+function showTourStep(index){
+  if(!tourState)return;
+  const items=tourState.items;
+  index=Math.max(0,Math.min(items.length-1,index));
+  const item=items[index];
+  tourState.index=index;tourState.item=item;
+  if(item.prepare)try{item.prepare();}catch{}
+  if(item.hidden){
+    // 未登录的首页没有控制台，用下载区/登录按钮作为讲解焦点
+  }
+  if(!item.hidden && item.sel){
+    const el=document.querySelector(item.sel);
+    if(el&&el.scrollIntoView){el.scrollIntoView({behavior:'smooth',block:'center'});}
+  }
+  $('tourNext').disabled=false;
+  setTimeout(positionTour,260);
+}
+function startTour(force){
+  closeAllDialogs();
+  const items=tourItems();
+  const root=$('tourRoot');
+  if(!root||!items.length)return;
+  root.hidden=false;
+  tourState={items,index:0,item:items[0]};
+  // 没有控制台时，首页第一项指向下载按钮
+  showTourStep(0);
+}
+function endTour(mark){
+  const root=$('tourRoot');
+  if(root)root.hidden=true;
+  tourState=null;
+  try{if(mark)localStorage.setItem('duty-tour-done','1');}catch{}
+}
+function setupTour(){
+  const root=$('tourRoot');
+  if(!root)return;
+  $('tourNext').onclick=()=>{
+    if(!tourState)return;
+    if(tourState.index>=tourState.items.length-1){endTour(true);return;}
+    showTourStep(tourState.index+1);
+  };
+  $('tourPrev').onclick=()=>{if(tourState)showTourStep(tourState.index-1);};
+  $('tourSkip').onclick=()=>endTour(true);
+  $('tourMask').onclick=()=>endTour(true);
+  document.addEventListener('keydown',e=>{
+    if(!tourState)return;
+    if(e.key==='Escape')endTour(true);
+    if(e.key==='ArrowRight')$('tourNext').click();
+    if(e.key==='ArrowLeft'&&!$('tourPrev').disabled)$('tourPrev').click();
+  });
+  window.addEventListener('resize',positionTour);
+  window.addEventListener('scroll',positionTour,{passive:true});
+  const start=$('tourStart');
+  if(start)start.onclick=run(async()=>{startTour(true);});
+}
+function maybeAutoTour(){
+  if(!session?.email)return;
+  let done=false;
+  try{done=localStorage.getItem('duty-tour-done')==='1';}catch{}
+  if(done)return;
+  const params=new URLSearchParams(location.search);
+  if(params.get('tour')==='0')return;
+  setTimeout(()=>{if(session?.email&&!tourState&&!document.querySelector('dialog[open]'))startTour(false);},700);
+}
+setupTour();
+
+/* ---------------------------------------------------------------------
+   扫码 / 绑定链接：桌面端生成的链接形如 /?bind=<id>&k=<secret>。
+   已登录用户打开链接时自动确认；未登录先记下，登录后继续确认。
+--------------------------------------------------------------------- */
+function pendingBind(){
+  try{return sessionStorage.getItem('duty-bind')||'';}catch{return '';}
+}
+function clearPendingBind(){
+  try{sessionStorage.removeItem('duty-bind');}catch{}
+}
+async function handleBindLink(){
+  const params=new URLSearchParams(location.search);
+  const bind=params.get('bind'), key=params.get('k');
+  if(!bind||!key)return false;
+  try{sessionStorage.setItem('duty-bind',JSON.stringify({bind,key}));}catch{}
+  history.replaceState(null,'',location.pathname);
+  if(!session?.email){
+    note('请先登录官网，登录后会自动确认这台电脑的绑定');
+    return true;
+  }
+  return confirmPendingBind();
+}
+async function confirmPendingBind(){
+  const raw=pendingBind();
+  if(!raw)return false;
+  if(!session?.email)return false;
+  let data;
+  try{data=JSON.parse(raw);}catch{clearPendingBind();return false;}
+  try{
+    await api('connect_approve',{id:data.bind,key:data.key});
+    clearPendingBind();
+    note('已确认绑定，电脑会自动完成连接');
+    await refresh();
+  }catch(err){
+    clearPendingBind();
+    note(err.message||'绑定请求已失效，请在电脑上重新生成二维码');
+  }
+  return true;
 }

@@ -11,8 +11,8 @@
   <script>
     (()=>{try{const t=localStorage.getItem('duty-theme');const d=t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.dataset.theme='dark';}catch{}})();
   </script>
-<link rel="stylesheet" href="site.css?v=2.0.4.4">
-<script defer src="site.js?v=2.0.4.4"></script>
+<link rel="stylesheet" href="site.css?v=2.0.5">
+<script defer src="site.js?v=2.0.5"></script>
 </head>
 <body>
   <a class="skip-link" href="#home">跳到主要内容</a>
@@ -57,15 +57,15 @@
           <h1>班级值日，<br><em>清晰到每一天。</em></h1>
           <p class="lede">值日安排是一款面向教室大屏的班级值日软件：把每天的教室与清洁区分工清楚展示，临时请假可在手机网页上调整当班成员，电脑确认后生效。日常排班保存在本机，断网也能正常换组。</p>
           <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.4-win-x64.exe">
+            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.5-win-x64.exe">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 13.2h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              下载 Windows 版 V2.0.4
+              下载 Windows 版 V2.0.5
             </a>
             <button id="start" class="btn btn-secondary btn-lg" type="button">登录控制台
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10M8.5 3.8L12.7 8l-4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
-          <p class="hero-fine">Windows 10 / 11 x64 · 日常排班无需登录 · 远程管理需自行部署网站并完成配对</p>
+          <p class="hero-fine">Windows 10 / 11 x64 · 日常排班无需登录 · 登录官方统一官网后扫码绑定即可远程管理</p>
           <dl class="hero-facts">
             <div><dt>约 15 秒</dt><dd>设备主动同步周期</dd></div>
             <div><dt>5 分钟</dt><dd>一次性配对码有效</dd></div>
@@ -224,7 +224,7 @@
         <div class="section-head">
           <p class="eyebrow">使用流程</p>
           <h2>三步完成远程管理</h2>
-          <p class="section-lede">桌面端负责日常排班，网页端只做远程调整。两者通过一次性配对码安全连接。</p>
+          <p class="section-lede">官网由官方统一部署，不会要求每所学校自己去部署服务器；登录后在电脑上生成二维码，手机扫一扫确认即可绑定。</p>
         </div>
         <div class="steps">
           <article class="step-card">
@@ -236,8 +236,8 @@
           <article class="step-card">
             <span class="step-num">02</span>
             <p class="step-kicker">设备连接</p>
-            <h3>用配对码连接设备</h3>
-            <p>登录后生成一次性配对码。在电脑的「设置 → 系统 → 官网与远程管理」中粘贴，核对网址并保存恢复码。</p>
+            <h3>扫码/自动匹配绑定设备</h3>
+            <p>在电脑的「值日安排 → 设置 → 官网与远程管理」点「生成绑定二维码」，用手机扫一扫或在官网确认即可自动连接，不需要手输配对码。</p>
           </article>
           <article class="step-card">
             <span class="step-num">03</span>
@@ -276,16 +276,33 @@
       <div class="wrap">
         <div class="section-head">
           <p class="eyebrow">更新日志</p>
-          <h2>V2.0.4 更新</h2>
-          <p class="section-lede">当前版本保持 V2.0.4。以下为本版桌面端与官网的更新说明。</p>
+          <h2>V2.0.5 更新</h2>
+          <p class="section-lede">当前版本为 V2.0.5。以下是桌面端与官网的更新说明。</p>
         </div>
         <article class="release">
           <div class="release-meta">
-            <span class="release-version">V2.0.4</span>
+            <span class="release-version">V2.0.5</span>
             <span class="release-tag">当前版本</span>
             <span class="release-date">Windows 10 / 11 x64</span>
           </div>
           <div class="release-body">
+            <h3>V2.0.5 桌面端</h3>
+            <ul>
+              <li><strong>恢复旧版悬浮窗</strong>：默认重新使用 V2.0.2 的「雾面玻璃」深蓝渐变外观，并保留「云白管理台」作为可选主题。</li>
+              <li><strong>新增悬浮窗圆角大小</strong>：设置 → 悬浮窗 → 圆角大小滑杆（0–40 px，可一键恢复默认）；新增「锁定悬浮窗放大缩小」，开启后拖动右下角不再改变尺寸。</li>
+              <li><strong>新增被罚临时小组</strong>：可多选或手填被罚同学，单独显示在悬浮窗与管理页，不参与正式轮换、不改动正式名单。</li>
+              <li><strong>快速导入小组</strong>：批量分组支持从剪贴板粘贴、按组数或每组人数自动均分，自动去掉学号/序号前缀，并新增「一键粘贴名单」入口。</li>
+              <li><strong>修复拖拽分组触屏滑动</strong>：小组列表与分组板滚动区支持手指上下滑动，管理页里的输入框、列表也能正常滑动页面；快捷切换面板惯性单独调慢。</li>
+              <li><strong>清洁区倒序仅视觉顺序</strong>：共用名单选择倒序后，界面上按实际值日顺序显示为「第1组、第2组…」，内部轮换、历史与名单数据保持原倒序。</li>
+              <li><strong>修复悬浮窗三点菜单偶发点不动</strong>：菜单改为非阻塞弹出，不再受后台联网检查或触摸合成事件影响。</li>
+            </ul>
+            <h3>V2.0.5 官网</h3>
+            <ul>
+              <li><strong>官方统一站点</strong>：官网由官方部署，所有学校共用一个网站；老师只需注册账号，不用自己买服务器或装 PHP/MySQL。</li>
+              <li><strong>扫码/自动匹配绑定</strong>：电脑显示二维码或绑定链接，手机扫码或在已登录的官网确认，电脑自动拿到凭证并连接，不再手输配对码（旧版配对码仍保留为备用）。</li>
+              <li><strong>可视化新手教程</strong>：新注册账号自动进入引导，圈出对应按钮或区域并在旁边用气泡说明，带「下一步/上一步/跳过」；控制台顶部可随时重看。</li>
+            </ul>
+            <h3>2.0.4 回顾</h3>
             <h3>桌面端</h3>
             <ul>
               <li><strong>新增「自动换组」</strong>：默认关闭；可设置每天时间、仅周一至周五，以及不自动换组的日期（YYYY-MM-DD，适合节假日、调休）。仅在本程序运行时生效，错过不补换。</li>
@@ -313,19 +330,19 @@
             <h2>把值日安排装进教室电脑</h2>
             <p>适用于 Windows 10 / 11 x64，支持触摸一体机。安装后首次启动即可排班，无需登录；远程管理需登录网页并完成配对。</p>
             <div class="download-facts">
-              <div><b>V2.0.4</b>当前版本</div>
+              <div><b>V2.0.5</b>当前版本</div>
               <div><b>Windows x64</b>Windows 10 / 11</div>
               <div><b>SHA-256</b>安装命令校验安装包</div>
             </div>
           </div>
           <div class="download-actions">
-            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.4-win-x64.exe">
+            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.5-win-x64.exe">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 13.2h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               下载 Windows 安装包
             </a>
             <a class="btn btn-secondary btn-lg" href="#guide">查看使用说明</a>
           </div>
-          <p class="download-fine">安装包随部署包发布，请从你信任的站点下载。在网页控制台新建设备后，可按页面给出的 CMD 命令下载并核对 SHA-256 再安装；已安装软件的电脑可直接使用配对码连接。</p>
+          <p class="download-fine">安装包随部署包发布，请从你信任的站点下载。在网页控制台新建设备后，可按页面给出的 CMD 命令下载并核对 SHA-256 再安装；已安装新版软件的电脑可在「设置 → 官网与远程管理」里扫码绑定；旧版配对码入口仍作为备用。</p>
         </div>
       </div>
     </section>
@@ -354,11 +371,12 @@
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.5-3.7M13.5 2.6v3.2h-3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               刷新
             </button>
+            <button class="btn btn-secondary" id="tourStart" type="button">新手引导</button>
             <button class="btn btn-secondary" id="pair" type="button">已有软件 · 配对</button>
             <button class="btn btn-primary" id="reserve" type="button">＋ 新建设备</button>
           </div>
         </div>
-        <p class="callout">电脑约每 15 秒同步一次。当前使用的完整小组名单和临时调整会同步到本站，包括悬浮窗隐藏的姓名。仅在获得授权后配对。</p>
+        <p class="callout">电脑约每 15 秒同步一次。当前使用的完整小组名单和临时调整会同步到本站，包括悬浮窗隐藏的姓名。仅在获得授权后绑定。</p>
         <div id="devices" class="device-list" aria-live="polite"></div>
       </div>
     </div>
@@ -386,7 +404,7 @@
       </div>
       <div class="footer-col">
         <h4>资源</h4>
-        <a href="#download">下载 V2.0.4</a>
+        <a href="#download">下载 V2.0.5</a>
         <button class="link-btn" id="feedback" type="button">提交 Bug / 查看进度</button>
         <button class="link-btn" id="footerCenter" type="button" hidden>用户中心</button>
       </div>
@@ -398,7 +416,7 @@
     </div>
     <div class="wrap footer-bottom">
       <span>© 2026 值日安排 · ClassDuty</span>
-      <span>V2.0.4 · PHP 8.4 · Nginx / 宝塔</span>
+      <span>V2.0.5 · PHP 8.4 · Nginx / 宝塔</span>
     </div>
   </footer>
 
@@ -576,5 +594,22 @@
   </dialog>
 
   <output role="status" hidden id="notice"></output>
+
+  <!-- 可视化新手引导：圈住目标元素，旁边气泡讲解，带下一步按钮 -->
+  <div id="tourRoot" class="tour-root" hidden>
+    <div id="tourMask" class="tour-mask" aria-hidden="true"></div>
+    <div id="tourRing" class="tour-ring" aria-hidden="true"></div>
+    <section id="tourCard" class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+      <p class="tour-step"><span id="tourStep"></span> · 共 <span id="tourTotal"></span> 步</p>
+      <h3 id="tourTitle"></h3>
+      <p id="tourText"></p>
+      <div class="tour-actions">
+        <button id="tourSkip" class="btn btn-ghost btn-sm" type="button">跳过引导</button>
+        <span class="tour-spacer"></span>
+        <button id="tourPrev" class="btn btn-secondary btn-sm" type="button">上一步</button>
+        <button id="tourNext" class="btn btn-primary btn-sm" type="button">下一步</button>
+      </div>
+    </section>
+  </div>
 </body>
 </html>

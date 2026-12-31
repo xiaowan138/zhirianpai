@@ -25,6 +25,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import tempfile
 import uuid
@@ -122,6 +123,51 @@ def clean_name(name: str) -> str:
     return n
 
 
+_ROSTER_PREFIX = re.compile(
+    r"^\s*(?:\d{1,4}\s*[.、．,，:：)\-]\s*|[（(]\s*\d{1,4}\s*[)）]\s*|"
+    r"\d{1,12}\s*号\s*|\d{2,12}\s*[ \-]+\s*|[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]\s*)"
+)
+
+
+def clean_roster_text(text: str) -> str:
+    """清理老师常粘贴的名单：去掉学号/序号前缀、常见表头与多余空白。
+
+    支持 "1. 张三"、"01 李四"、"2024003 王五"、"10、钱七"、"④赵六"、
+    "01 张三 02 李四" 这类 Excel 学号+姓名混排，整理成纯姓名（顿号分隔）。
+    一行内多个姓名仍会保持在同一行，供「一行一组」或按人数分组使用。
+    """
+    import re as _re
+
+    def clean_token(tok: str) -> str:
+        tok = tok.strip().strip('"\'')
+        tok = _ROSTER_PREFIX.sub("", tok).strip()
+        return tok
+
+    out = []
+    for raw in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        if line in ("姓名", "名字", "成员", "学生", "学生姓名", "名单"):
+            continue
+        line = line.replace("\t", " ").strip(' "\'')
+        # 按常见分隔符切 token，保留「一行一组」的行结构
+        tokens = [t for t in _re.split(r"[\s,，、;；/|｜]+", line) if t]
+        cleaned = []
+        for i, tok in enumerate(tokens):
+            t = clean_token(tok)
+            if not t or (t.isdigit() and len(t) <= 12):
+                # 单独的学号/序号 token（后面还有姓名）直接丢弃
+                if t.isdigit() and i + 1 < len(tokens):
+                    continue
+                if not t:
+                    continue
+            cleaned.append(t)
+        if cleaned:
+            out.append("、".join(cleaned))
+    return "\n".join(out)
+
+
 # ---------------------------------------------------------------- 默认值
 
 def default_settings() -> Dict[str, Any]:
@@ -134,6 +180,7 @@ def default_settings() -> Dict[str, Any]:
         "show_cleaning": True,
         "cleaning_paired": False,
         "show_members": True,
+        "show_penalty_on_float": True,  # 悬浮窗显示被罚临时小组
         "show_area_name": False,
         "show_group_name": True,
         "show_elapsed": True,
@@ -145,6 +192,8 @@ def default_settings() -> Dict[str, Any]:
         "layout": SINGLE,             # single / dual
         "dual_mode": "current_next",  # side / stack / current_next / paired
         "float_scale": 1.0,
+        "float_radius": -1,           # -1=跟随主题；0..40 自定义圆角
+        "float_resize_locked": False, # 锁定悬浮窗放大缩小
         "float_pos": None,            # [x, y]
         "float_size": [360, 0],       # 0 = 自适应高度
         # 行为
@@ -210,6 +259,7 @@ def default_state() -> Dict[str, Any]:
         "security": {"enabled": False, "gesture": "", "salt": "", "hash": "",
                      "iterations": PASSWORD_ITERATIONS},
         "history": [],
+        "penalty": [],
     }
 
 
@@ -244,6 +294,7 @@ class Store(QObject):
                     if isinstance(m, str)} for k, entries in pending.items()
                     if k in ("classroom", "cleaning") and isinstance(entries, dict)}
             self.state["web_receipt"] = raw.get("web_receipt", "")
+            self.state["penalty"] = self._norm_penalty(raw.get("penalty"))
         except FileNotFoundError:
             self.state = default_state()
         except Exception as e:
@@ -336,6 +387,9 @@ class Store(QObject):
                     low, high = (0.3, 1.0) if k == "opacity" else (0.75, 1.5)
                     if type(v) in (int, float) and low <= v <= high:
                         st["settings"][k] = float(v)
+                elif k == "float_radius":
+                    if type(v) is int and -1 <= v <= 40:
+                        st["settings"][k] = v
                 elif k == "geometry":
                     if isinstance(v, list) and len(v) == 4 and all(type(n) is int and abs(n) < 100000 for n in v):
                         st["settings"][k] = v
@@ -343,6 +397,7 @@ class Store(QObject):
                     st["settings"][k] = v
         from .theme import get as get_skin
         st["settings"]["skin"] = get_skin(st["settings"]["skin"]).key
+        st["penalty"] = self._norm_penalty(raw.get("penalty"))
         sec = raw.get("security")
         if isinstance(sec, dict):
             st["security"].update({k: sec.get(k, st["security"][k])
@@ -371,6 +426,22 @@ class Store(QObject):
                 "members": str(mem),
             })
         return out or default_state()["groups"]
+
+    @staticmethod
+    def _norm_penalty(raw: Any) -> List[str]:
+        """被罚临时小组：只保存去重后的姓名，不属于任何正式小组。"""
+        if isinstance(raw, str):
+            items = split_members(raw)
+        elif isinstance(raw, list):
+            items = [str(x).strip() for x in raw if isinstance(x, (str, int, float))]
+        else:
+            items = []
+        out: List[str] = []
+        for n in items:
+            n = clean_name(n)[:40]
+            if n and n not in out:
+                out.append(n)
+        return out[:60]
 
     def _fix_current(self, st: Dict[str, Any]) -> None:
         if not st["settings"].get("show_classroom", True) and not st["settings"].get("show_cleaning", True):
@@ -507,6 +578,21 @@ class Store(QObject):
     def _direction(self, kind):
         return -1 if (kind == "cleaning" and self.group_mode == "shared"
                       and self.cleaning_direction == "reverse") else 1
+
+    def display_name(self, kind: str, group: Optional[Dict[str, Any]]) -> str:
+        """展示用组名。共用名单且清洁区倒序时，按实际值日顺序显示为 第1组、第2组……
+
+        只改展示：内部排序、换组方向、历史记录与名单数据都保持原来的倒序逻辑。
+        """
+        if group is None:
+            return ""
+        if (kind == "cleaning" and self.group_mode == "shared"
+                and self.cleaning_direction == "reverse"):
+            groups = list(reversed(self.groups_for("cleaning")))
+            for i, g in enumerate(groups):
+                if g.get("id") == group.get("id"):
+                    return f"第{i + 1}组"
+        return str(group.get("name", ""))
 
     def _group_at(self, kind, offset):
         lst = self.groups_for(kind)
@@ -736,14 +822,35 @@ class Store(QObject):
             raise OSError(message)
 
     def bulk_import_members(self, text: str, per_group: int = 0, target: str = "shared",
-                            replace: bool = False) -> int:
-        """把一整列姓名按人数自动分组；per_group<=0 时视为「一行一组」"""
+                            replace: bool = False, *, group_count: int = 0) -> int:
+        """把一整列姓名自动分组。
+
+        per_group>0：每 N 人一组；group_count>0：固定分成 N 组（人数尽量平均）；
+        两者都不传：一行一组。姓名可带学号/序号前缀，会自动去掉。
+        """
+        text = clean_roster_text(text)
         lines = [ln.strip() for ln in (text or "").replace("；", "\n").split("\n")]
         lines = [ln for ln in lines if ln]
         if not lines:
             return 0
         created = []
-        if per_group <= 0:
+        if group_count > 0:
+            pool: List[str] = []
+            for ln in lines:
+                pool.extend(split_members(ln))
+            count = max(1, min(100, int(group_count)))
+            if len(pool) < count:
+                count = len(pool)
+            base, extra = divmod(len(pool), count)
+            pos = 0
+            for i in range(count):
+                take = base + (1 if i < extra else 0)
+                chunk = pool[pos:pos + take]
+                pos += take
+                if chunk:
+                    created.append({"id": new_id("g"), "name": f"第{len(created) + 1}组",
+                                    "members": members_text(chunk)})
+        elif per_group <= 0:
             for i, ln in enumerate(lines):
                 names = split_members(ln)
                 created.append({"id": new_id("g"), "name": f"第{i + 1}组",
@@ -825,7 +932,7 @@ class Store(QObject):
 
     # -------------------------------------------------- 导入导出
     EXPORT_KEYS = ("bench", "version", "groups", "q_groups", "areas", "current",
-                   "last_switch", "settings", "history")
+                   "last_switch", "settings", "history", "penalty")
 
     def export_to(self, path: str) -> Tuple[bool, str]:
         payload = {k: copy.deepcopy(self.state[k]) for k in self.EXPORT_KEYS if k in self.state}
@@ -1039,6 +1146,38 @@ class Store(QObject):
     def set_cleaning_direction(self, direction):
         if direction in ("forward", "reverse"):
             self.set_setting("cleaning_direction", direction)
+
+    # -------------------------------------------------- 被罚临时小组
+    @property
+    def penalty_members(self) -> List[str]:
+        return list(self.state.get("penalty") or [])
+
+    def set_penalty(self, names: Any) -> None:
+        self.state["penalty"] = self._norm_penalty(names)
+        self.touch()
+
+    def add_penalty(self, name: str) -> bool:
+        n = clean_name(name)[:40]
+        if not n:
+            return False
+        cur = list(self.state.get("penalty") or [])
+        if n in cur or len(cur) >= 60:
+            return False
+        cur.append(n)
+        self.state["penalty"] = cur
+        self.touch()
+        return True
+
+    def remove_penalty(self, name: str) -> None:
+        cur = [n for n in self.state.get("penalty") or [] if n != name]
+        if cur != (self.state.get("penalty") or []):
+            self.state["penalty"] = cur
+            self.touch()
+
+    def clear_penalty(self) -> None:
+        if self.state.get("penalty"):
+            self.state["penalty"] = []
+            self.touch()
 
 
 

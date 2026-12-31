@@ -7,6 +7,7 @@ import hmac
 import json
 import re
 import secrets
+import sys
 import threading
 import time
 import urllib.error
@@ -14,8 +15,8 @@ import urllib.request
 from pathlib import Path
 from PySide6.QtCore import QObject, Signal, QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QInputDialog, QLineEdit, QMessageBox,
-                               QPushButton, QVBoxLayout, QLabel)
+from PySide6.QtWidgets import (QApplication, QDialog, QInputDialog, QLineEdit, QMessageBox,
+                               QPushButton, QVBoxLayout, QLabel, QHBoxLayout, QScrollArea, QWidget)
 from .data import app_dir, new_id, members_text, split_members
 
 SITE_MANIFEST = 'https://raw.githubusercontent.com/xiaowan138/zhirianpai/main/website/homepage.json'
@@ -64,7 +65,7 @@ def preferences():
     keys = dict.fromkeys(('position_locked','click_through','always_on_top','show_date',
         'show_weekday','show_elapsed','show_members','cleaning_paired','float_switch_locked','web_only_switch',
         'anim_enabled','anim_splash','anim_entrance','anim_switch','anim_low_power',
-        'remind_native','remind_classisland','remind_skip_weekend'), None)
+        'remind_native','remind_classisland','remind_skip_weekend','float_resize_locked','show_penalty_on_float'), None)
     keys.update(skin=list(SKINS), cleaning_direction=['forward','reverse'],
                 float_scale=[.75,.9,1.,1.1,1.25,1.5], opacity=[n/100 for n in range(30,101)],
                 classroom_layout=['single','side','stack','current_next','paired'],
@@ -170,10 +171,75 @@ def verify_pin(config, value):
     return hmac.compare_digest(config['hash'], check.hex())
 
 
+def official_site() -> str:
+    """官方统一站点地址：优先读取随程序发布的 website/homepage.json。
+
+    返回空字符串表示尚未配置官方站点。所有学校共用这一个官方站点，
+    不再要求每位老师各自部署网站；本地手动填写的站点仍作为高级选项保留。
+    """
+    import os
+    try:
+        from .data import app_dir
+        candidates = []
+        base = getattr(sys, "_MEIPASS", None)
+        if base:
+            candidates.append(Path(base) / "website" / "homepage.json")
+        here = Path(__file__).resolve().parents[2]
+        candidates.append(here / "website" / "homepage.json")
+        candidates.append(Path(app_dir()) / "official_site.json")
+        for p in candidates:
+            try:
+                raw = json.loads(p.read_text(encoding="utf-8"))
+                url = str(raw.get("url") or "").strip()
+                if url:
+                    return origin(url)
+            except (OSError, ValueError, TypeError):
+                continue
+    except Exception:
+        pass
+    return ""
+
+
+def bind_url(origin_site: str, request_id: str, secret: str) -> str:
+    """桌面端展示给老师扫码/打开的绑定确认链接。"""
+    from urllib.parse import urlencode
+    return origin(origin_site) + "/?" + urlencode({"bind": request_id, "k": secret})
+
+
+def qr_pixmap(text: str, size: int = 220):
+    """把文本画成二维码位图；未安装二维码库时返回 None（仍显示链接可手动打开）。"""
+    try:
+        import segno
+        from PySide6.QtGui import QImage, QPainter, QColor
+        qr = segno.make(text, error="m")
+        matrix = [list(row) for row in qr.matrix]
+        n = len(matrix)
+        margin = 2
+        total = n + margin * 2
+        scale = max(1, size // total)
+        img = QImage(total * scale, total * scale, QImage.Format_RGB32)
+        img.fill(QColor("#FFFFFF"))
+        painter = QPainter(img)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#111111"))
+        for y, row in enumerate(matrix):
+            for x, cell in enumerate(row):
+                if cell:
+                    painter.drawRect((x + margin) * scale, (y + margin) * scale, scale, scale)
+        painter.end()
+        from PySide6.QtGui import QPixmap
+        return QPixmap.fromImage(img)
+    except Exception:
+        return None
+
+
 class Portal(QObject):
     finished = Signal(int, str, object)
     status = Signal(str)
     homepage_ready = Signal(str)
+    connect_ready = Signal(int, object)
+    connect_polled = Signal(int, object)
+    connect_changed = Signal()
 
     def __init__(self, store, close_admin):
         super().__init__(store)
@@ -203,6 +269,19 @@ class Portal(QObject):
         if self.bound:
             self.timer.start(15000)
             QTimer.singleShot(1000, self.sync)
+        # 扫码 / 自动匹配绑定状态
+        self.connect_id = ''
+        self.connect_secret = ''
+        self.connect_site = ''
+        self.connect_expires = 0.0
+        self.connect_status = ''
+        self._connect_gen = 0
+        self._connect_polling = False
+        self.connect_url = ''
+        self.connect_timer = QTimer(self)
+        self.connect_timer.timeout.connect(self.poll_connect)
+        self.connect_ready.connect(self.connect_ready_slot)
+        self.connect_polled.connect(self.connect_polled_slot)
 
     @property
     def bound(self):
@@ -255,6 +334,136 @@ class Portal(QObject):
                 pass
         threading.Thread(target=worker, daemon=True).start()
 
+    # ------------------------------------------------------------ 扫码 / 自动匹配绑定
+    def start_connect(self, site: str, label: str):
+        """桌面端发起绑定请求：网站生成待确认记录，电脑轮询等待老师确认。"""
+        try:
+            site = origin(site)
+        except ValueError:
+            self.notify('官网地址无效，请填写 HTTPS 域名')
+            return False
+        label = (label or '教室电脑').strip()[:40] or '教室电脑'
+        self._connect_gen += 1
+        gen = self._connect_gen
+        secret = secrets.token_hex(32)
+        self.connect_id = ''
+        self.connect_secret = secret
+        self.connect_site = site
+        self.connect_status = 'starting'
+        self.notify('正在向官网申请绑定…')
+        def worker():
+            try:
+                result = request(site, dict(action='connect_start', secret=secret, label=label))
+            except urllib.error.HTTPError as exc:
+                result = exc.code
+            except Exception:
+                result = 0
+            try:
+                self.connect_ready.emit(gen, result)
+            except RuntimeError:
+                pass
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def connect_ready_slot(self, gen, result):
+        if gen != self._connect_gen:
+            return
+        if isinstance(result, dict) and result.get('id'):
+            self.connect_id = str(result['id'])
+            self.connect_expires = float(result.get('expires') or (time.time() + 600))
+            self.connect_status = 'pending'
+            self.connect_url = bind_url(self.connect_site, self.connect_id, self.connect_secret)
+            self.notify('请用手机扫码，或打开官网确认绑定')
+            self.connect_timer.start(2000)
+            self.connect_changed.emit()
+            return
+        self.connect_status = 'error'
+        self.connect_timer.stop()
+        if result == 503:
+            self.notify('官网尚未升级到扫码绑定版本，请管理员执行 upgrade-205.sql')
+        elif isinstance(result, dict) and result.get('error'):
+            self.notify(str(result['error']))
+        else:
+            self.notify('无法连接官网，请检查网络后重试')
+        self.connect_changed.emit()
+
+    def poll_connect(self):
+        if not self.connect_id or self.bound:
+            self.connect_timer.stop()
+            return
+        if time.time() > self.connect_expires:
+            self.connect_timer.stop()
+            self.connect_status = 'expired'
+            self.notify('绑定请求已过期，请重新生成')
+            self.connect_changed.emit()
+            return
+        if self._connect_polling:
+            return
+        self._connect_polling = True
+        gen = self._connect_gen
+        site, cid, secret = self.connect_site, self.connect_id, self.connect_secret
+        def worker():
+            try:
+                result = request(site, dict(action='connect_poll', id=cid, secret=secret))
+            except urllib.error.HTTPError as exc:
+                result = exc.code
+            except Exception:
+                result = 0
+            try:
+                self.connect_polled.emit(gen, result)
+            except RuntimeError:
+                pass
+        threading.Thread(target=worker, daemon=True).start()
+
+    def connect_polled_slot(self, gen, result):
+        self._connect_polling = False
+        if gen != self._connect_gen:
+            return
+        if isinstance(result, dict) and result.get('status') == 'approved' and result.get('token'):
+            self.connect_timer.stop()
+            self.connect_status = 'approved'
+            self.recovery = secrets.token_hex(12)
+            self.binding_site = self.connect_site
+            self.save(dict(site=self.connect_site, homepage=self.config.get('homepage', ''),
+                           token=result['token'], policy='local',
+                           recovery=hashlib.sha256(self.recovery.encode()).hexdigest()))
+            self.timer.start(15000)
+            self.notify('绑定成功，正在同步')
+            self.connect_changed.emit()
+            box = QMessageBox(QMessageBox.Information, '绑定成功',
+                '电脑已连接到官网。请另存本机恢复码，断网时可在托盘解绑。此码仅显示一次。\n' + self.recovery)
+            box.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self.recovery = ''
+            box.exec()
+            self.sync()
+            return
+        if isinstance(result, dict) and result.get('status') == 'pending':
+            self.connect_expires = float(result.get('expires') or self.connect_expires)
+            return
+        if result in (404, 409, 410) or (isinstance(result, dict) and result.get('error')):
+            self.connect_timer.stop()
+            self.connect_status = 'expired'
+            self.notify('绑定请求已失效，请重新生成二维码')
+            self.connect_changed.emit()
+            return
+        # 网络暂时不可用：保持轮询，稍后重试
+        self.notify('网络不稳定，正在重试…')
+
+    def cancel_connect(self):
+        self._connect_gen += 1
+        self.connect_timer.stop()
+        cid = self.connect_id
+        site = self.connect_site
+        self.connect_id = ''
+        self.connect_status = ''
+        if cid and site and not self.bound:
+            def worker():
+                try:
+                    request(site, dict(action='connect_cancel', id=cid))
+                except Exception:
+                    pass
+            threading.Thread(target=worker, daemon=True).start()
+
     def sync(self):
         if self.bound and not self.pending:
             self.send(self.config['site'], dict(action='sync', token=self.config['token'],
@@ -266,6 +475,10 @@ class Portal(QObject):
         self.generation += 1
         self.pending = False
         self.ack = self.recovery = ''
+        self._connect_gen += 1
+        self.connect_id = ''
+        self.connect_status = ''
+        self.connect_timer.stop()
         self.notify('已解除本机配对。请在网页移除设备以清除云端快照。')
 
     def receive(self, generation, action, result):
@@ -342,6 +555,36 @@ class Portal(QObject):
         store.state['web_receipt'] = cmd['id']
         return store.save()
 
+    def auto_bind(self, code: str, label: str = '教室电脑'):
+        """安装命令里带的一次性配对码：直接完成绑定，不需要手输。"""
+        if self.bound:
+            return True
+        raw = (code or '').strip()
+        if not raw:
+            return False
+        if '#' in raw:
+            try:
+                address, token = raw.split('#', 1)
+                address = origin(address)
+            except ValueError:
+                self.notify('安装命令里的绑定码格式不正确')
+                return False
+        else:
+            token = raw
+            address = self.config.get('site') or official_site()
+            if not address:
+                self.notify('未配置官方站点，请在「官网与远程管理」手动填写')
+                return False
+            address = origin(address)
+        if not re.fullmatch('[0-9a-f]{64}', token):
+            self.notify('安装命令里的绑定码格式不正确')
+            return False
+        self.binding_site = address
+        self.recovery = secrets.token_hex(12)
+        self.notify('正在自动匹配并绑定官网…')
+        self.send(address, dict(action='bind', token=token, label=label or '教室电脑'))
+        return True
+
     def recover(self, parent):
         if not self.bound:
             QMessageBox.information(parent, '远程管理', self.message)
@@ -381,27 +624,39 @@ class Portal(QObject):
                 pass
         threading.Thread(target=lookup, daemon=True).start()
 
-    def show_dialog(self, parent):
+    def show_dialog(self, parent, auto_connect: bool = False):
+        """官网与远程管理：优先扫码/自动匹配绑定，旧配对码作为备用。"""
         dlg = QDialog(parent)
         dlg.setWindowTitle('官网与远程管理')
-        dlg.resize(470, 390)
+        dlg.resize(500, 620)
         layout = QVBoxLayout(dlg)
+        layout.setSpacing(8)
+
         def note(text):
             label = QLabel(text)
             label.setWordWrap(True)
             layout.addWidget(label)
             return label
+
         def button(text, fn):
             btn = QPushButton(text)
+            btn.setMinimumHeight(36)
             btn.clicked.connect(fn)
             layout.addWidget(btn)
             return btn
+
         dlg.setAttribute(Qt.WA_DeleteOnClose)
-        self.status.connect(note(self.message).setText)
-        note('官网地址 · 留空自动获取，失败时打开已配对站点或项目主页')
-        site = QLineEdit(self.config.get('site', ''))
+        status_label = note(self.message)
+        self.status.connect(status_label.setText)
+
+        official = official_site()
+        default_site = official or self.config.get('site', '') or ''
+        note('官网是官方统一站点，所有学校共用同一个网站，不需要自己部署。'
+             + ('当前官方站点：' + official if official else '（官方站点地址尚未配置，可在下方填写你信任的站点地址）'))
+        site = QLineEdit(self.config.get('site', '') or default_site)
         site.setPlaceholderText('https://你的官网域名')
         layout.addWidget(site)
+
         def open_site():
             try:
                 url = origin(site.text()) if site.text().strip() else ''
@@ -409,19 +664,77 @@ class Portal(QObject):
                 self.open_homepage()
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(dlg, '无法打开', str(exc))
-        site.setText(self.config.get('homepage', ''))
-        button('保存并打开官网', open_site)
+        button('打开官网（在浏览器里登录或注册）', open_site)
+
         if self.bound:
-            note('同步服务器  ' + self.config['site'] + '\n更换同步服务器需解绑后重新配对。')
+            note('已连接官网：' + self.config['site'] + '\n更换官网需先解绑，再重新扫码绑定。')
             button('使用恢复码解绑', lambda: self.recover(dlg))
         else:
-            note('登录官网，在设备管理中生成配对码，然后粘贴到这里。')
-            code = QLineEdit()
-            code.setEchoMode(QLineEdit.Password)
-            layout.addWidget(code)
             name = QLineEdit('教室电脑')
             name.setMaxLength(20)
+            note('教室名称（会显示在官网控制台）：')
             layout.addWidget(name)
+
+            qr_label = QLabel('')
+            qr_label.setAlignment(Qt.AlignCenter)
+            qr_label.setMinimumHeight(230)
+            qr_label.setWordWrap(True)
+            layout.addWidget(qr_label)
+            link = QLineEdit()
+            link.setReadOnly(True)
+            link.setPlaceholderText('点击下方「生成绑定二维码」后显示绑定链接')
+            layout.addWidget(link)
+            state = QLabel('')
+            state.setWordWrap(True)
+            layout.addWidget(state)
+
+            def make_qr():
+                if self.pending or self.bound:
+                    return
+                address = site.text().strip() or default_site
+                if not address:
+                    QMessageBox.warning(dlg, '请先填写官网地址', '请填写官方站点地址，或联系管理员获取。')
+                    return
+                if QMessageBox.question(
+                    dlg, '确认授权',
+                    f'确认把本机连接到 {address} ？\n连接后该官网账号会收到本机设备名、当前小组名单、'
+                    '本轮临时调整和显示/提醒等远程设置，包括悬浮窗隐藏的姓名。仅在已获授权时继续。',
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                    return
+                qr_label.setText('正在向官网申请绑定…')
+                link.setText('')
+                state.setText('')
+                self.start_connect(address, name.text().strip())
+
+            def refresh_qr():
+                if self.connect_status != 'pending' or not self.connect_url:
+                    if self.connect_status == 'expired':
+                        qr_label.setText('绑定请求已过期')
+                        link.setText('')
+                        state.setText('请重新点击「生成绑定二维码」。')
+                    elif self.connect_status == 'error':
+                        qr_label.setText('生成失败')
+                        state.setText(self.message)
+                    return
+                pm = qr_pixmap(self.connect_url, 220)
+                if pm is not None:
+                    qr_label.setPixmap(pm)
+                else:
+                    qr_label.setText('二维码组件不可用，请复制下面的绑定链接，在手机或电脑浏览器中打开确认。')
+                link.setText(self.connect_url)
+                state.setText('用手机扫一扫，或在已登录的官网页面打开下方链接，在控制台「电脑正在等待绑定」里点「确认绑定」。'
+                              '电脑会自动连接，不需要手动输入配对码。')
+
+            self.connect_changed.connect(refresh_qr)
+            button('生成绑定二维码', make_qr)
+            button('复制绑定链接', lambda: (QApplication.clipboard().setText(link.text()) if link.text() else None))
+
+            note('备用方式：已安装的旧版网页也可以在设备管理中生成一次性配对码，粘贴到这里连接。')
+            code = QLineEdit()
+            code.setEchoMode(QLineEdit.Password)
+            code.setPlaceholderText('旧版配对码（https://域名#令牌），可不填')
+            layout.addWidget(code)
+
             def bind():
                 if self.pending or self.bound:
                     return
@@ -433,14 +746,32 @@ class Portal(QObject):
                 except ValueError:
                     QMessageBox.warning(dlg, '无法连接', '请粘贴完整配对码，并填写设备名称。')
                     return
-                if QMessageBox.question(dlg, '确认授权', f'确认信任 {address} ？\n此网站将收到设备名、当前使用的完整小组名单和本轮调整，包括隐藏的姓名。网站账号可编辑或删除小组、换组、调整显示与穿透、动画、提醒、限制管理界面。仅在已获授权时继续。',
-                                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                if QMessageBox.question(
+                    dlg, '确认授权',
+                    f'确认信任 {address} ？\n此网站将收到设备名、当前使用的完整小组名单和本轮调整，包括隐藏的姓名。'
+                    '网站账号可编辑或删除小组、换组、调整显示与穿透、动画、提醒、限制管理界面。仅在已获授权时继续。',
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                     return
                 self.binding_site = address
                 self.recovery = secrets.token_hex(12)
                 self.notify('正在配对…')
                 self.send(address, dict(action='bind', token=token, label=name.text().strip()))
-            button('连接此设备', bind)
+            button('用旧版配对码连接', bind)
         layout.addStretch()
         button('完成', dlg.accept)
+
+        def cleanup(*_args):
+            try:
+                self.status.disconnect(status_label.setText)
+            except (TypeError, RuntimeError):
+                pass
+            if not self.bound:
+                try:
+                    self.connect_changed.disconnect(refresh_qr)
+                except (TypeError, RuntimeError):
+                    pass
+                self.cancel_connect()
+        dlg.finished.connect(cleanup)
+        if auto_connect and not self.bound:
+            QTimer.singleShot(50, make_qr)
         dlg.exec()

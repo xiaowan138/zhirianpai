@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt, QTimer, Signal, QRectF
 from PySide6.QtGui import QColor, QGuiApplication, QPixmap, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSlider,
+    QApplication, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSlider,
     QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QDialog, QPlainTextEdit, QSpinBox, QButtonGroup,
 )
@@ -396,13 +396,35 @@ class BulkGroups(QDialog):
         self.target = target
         self.setObjectName("bulk")
         self.setWindowTitle("批量分组")
-        self.resize(490, 400)
+        self.resize(540, 520)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
+        tip = QLabel("把名单整段粘贴进来：一行一个名字、用空格/顿号/逗号分隔都行；"
+                     "带学号或序号（如「1. 张三」「2024003 李四」）会自动去掉。")
+        tip.setObjectName("hint")
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
         self.names = QPlainTextEdit()
-        self.names.setPlaceholderText("粘贴姓名，用空格、换行或顿号分隔")
+        self.names.setPlaceholderText("在这里按 Ctrl+V 粘贴名单，例如：\n1. 张三\n2. 李四\n3. 王五")
         layout.addWidget(self.names, 1)
+        tools = QHBoxLayout()
+        self.btn_paste = QPushButton("从剪贴板粘贴")
+        self.btn_paste.clicked.connect(self._paste_clipboard)
+        tools.addWidget(self.btn_paste)
+        self.btn_clean = QPushButton("清理学号/序号")
+        self.btn_clean.clicked.connect(self._clean_text)
+        tools.addWidget(self.btn_clean)
+        self.btn_clear = QPushButton("清空")
+        self.btn_clear.clicked.connect(lambda: self.names.setPlainText(""))
+        tools.addWidget(self.btn_clear)
+        tools.addStretch(1)
+        layout.addLayout(tools)
+        self.mode = QComboBox()
+        self.mode.addItem("按每组人数分（N 人一组）", "per")
+        self.mode.addItem("按小组数量分（尽量平均）", "count")
+        self.mode.setMinimumHeight(38)
+        layout.addWidget(self.mode)
         row = QHBoxLayout()
         self.count = QSpinBox()
         self.count.setRange(0, 99)
@@ -414,6 +436,10 @@ class BulkGroups(QDialog):
         self.preview = QLabel()
         row.addWidget(self.preview, 1)
         layout.addLayout(row)
+        self.preview_detail = QLabel("")
+        self.preview_detail.setObjectName("hint")
+        self.preview_detail.setWordWrap(True)
+        layout.addWidget(self.preview_detail)
         self.replace = QCheckBox("替换现有小组")
         layout.addWidget(self.replace)
         buttons = QHBoxLayout()
@@ -428,16 +454,80 @@ class BulkGroups(QDialog):
         layout.addLayout(buttons)
         self.names.textChanged.connect(self._preview)
         self.count.valueChanged.connect(self._preview)
+        self.mode.currentIndexChanged.connect(self._mode_changed)
         self.replace.toggled.connect(self._preview)
+        self._mode_changed()
         self._preview()
 
-    def _preview(self):
-        lines = self.names.toPlainText().replace("；", "\n").splitlines()
-        counts = [len(split_members(line)) for line in lines]
-        total = sum(counts)
+    def _paste_clipboard(self):
+        text = ""
+        try:
+            text = QApplication.clipboard().text() or ""
+        except Exception:
+            text = ""
+        if not text.strip():
+            QMessageBox.information(self, "剪贴板为空", "请先在表格或文档里复制一列名单，再点这里。")
+            return
+        self.names.setPlainText(text)
+        self.names.setFocus()
+
+    def _clean_text(self):
+        from .data import clean_roster_text
+        cleaned = clean_roster_text(self.names.toPlainText())
+        if cleaned != self.names.toPlainText():
+            self.names.setPlainText(cleaned)
+        else:
+            QMessageBox.information(self, "已经是干净名单", "没有发现学号、序号或表头需要清理。")
+
+    def _mode_changed(self):
+        by_count = self.mode.currentData() == "count"
+        self.count.setRange(1 if by_count else 0, 99)
+        self.count.setSpecialValueText("" if by_count else "每行一组")
+        self.count.setSuffix(" 组" if by_count else " 人一组")
+        if by_count and self.count.value() <= 1:
+            self.count.setValue(4)
+        self._preview()
+
+    def _cleaned_names(self):
+        from .data import clean_roster_text
+        text = clean_roster_text(self.names.toPlainText())
+        lines = [ln for ln in text.replace("；", "\n").splitlines() if ln.strip()]
+        pool = []
+        for ln in lines:
+            pool.extend(split_members(ln))
+        return lines, pool
+
+    def _groups_preview(self):
+        lines, pool = self._cleaned_names()
+        by_count = self.mode.currentData() == "count"
         n = self.count.value()
-        groups = (total + n - 1) // n if n else sum(bool(c) for c in counts)
+        if by_count:
+            count = max(1, min(n, len(pool))) if pool else 0
+            if count:
+                base, extra = divmod(len(pool), count)
+                sizes = [base + (1 if i < extra else 0) for i in range(count)]
+            else:
+                sizes = []
+            return count, sizes
+        if n <= 0:
+            sizes = [len(split_members(ln)) for ln in lines if split_members(ln)]
+            return len(sizes), sizes
+        sizes = []
+        for i in range(0, len(pool), n):
+            sizes.append(len(pool[i:i + n]))
+        return len(sizes), sizes
+
+    def _preview(self):
+        lines, pool = self._cleaned_names()
+        total = len(pool)
+        groups, sizes = self._groups_preview()
         self.preview.setText(f"{total} 人，{groups} 组")
+        if sizes:
+            shown = "、".join(str(s) for s in sizes[:12])
+            more = f" …共 {len(sizes)} 组" if len(sizes) > 12 else ""
+            self.preview_detail.setText(f"分组人数预览：{shown}{more}")
+        else:
+            self.preview_detail.setText("")
         self.apply.setEnabled(bool(total))
         self.apply.setText("替换小组" if self.replace.isChecked() else "添加小组")
 
@@ -448,8 +538,14 @@ class BulkGroups(QDialog):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
         try:
-            made = self.store.bulk_import_members(self.names.toPlainText(), self.count.value(),
-                                                  self.target, replace)
+            from .data import clean_roster_text
+            text = clean_roster_text(self.names.toPlainText())
+            if self.mode.currentData() == "count":
+                made = self.store.bulk_import_members(text, 0, self.target, replace,
+                                                      group_count=self.count.value())
+            else:
+                made = self.store.bulk_import_members(text, self.count.value(),
+                                                      self.target, replace)
         except OSError as exc:
             QMessageBox.warning(self, "分组失败", str(exc))
             return
@@ -500,6 +596,10 @@ class GroupListEditor(QWidget):
         batch = QPushButton("批量分组…")
         batch.clicked.connect(self._bulk)
         actions.addWidget(batch)
+        paste_btn = QPushButton("一键粘贴名单")
+        paste_btn.setToolTip("把剪贴板里的一列姓名直接粘贴并自动分组")
+        paste_btn.clicked.connect(self.quick_paste)
+        actions.addWidget(paste_btn)
         quick = QPushButton("快速配置…")
         quick.clicked.connect(self.admin._open_quick_config)
         actions.addWidget(quick)
@@ -514,6 +614,26 @@ class GroupListEditor(QWidget):
 
     def _bulk(self):
         dialog = BulkGroups(self.admin.store, self.target, self.admin)
+        if dialog.exec():
+            self.admin.refresh_groups()
+        dialog.deleteLater()
+
+    def quick_paste(self):
+        """老师复制一列姓名后一键导入：打开批量分组并自动填入剪贴板内容。"""
+        from PySide6.QtWidgets import QApplication
+        text = ""
+        try:
+            text = QApplication.clipboard().text() or ""
+        except Exception:
+            text = ""
+        dialog = BulkGroups(self.admin.store, self.target, self.admin)
+        if text.strip():
+            dialog.names.setPlainText(text)
+            dialog.names.setFocus()
+        else:
+            QMessageBox.information(self.admin, "剪贴板为空",
+                                    "请先在表格或文档里复制姓名列表，再点「一键粘贴名单」。\n"
+                                    "也可以在打开的窗口里手动粘贴。")
         if dialog.exec():
             self.admin.refresh_groups()
         dialog.deleteLater()
@@ -826,6 +946,11 @@ class AdminWindow(QWidget):
         self.adjust_button = QPushButton("临时换人 / 增减成员")
         self.adjust_button.clicked.connect(self._adjust_round)
         v3.addWidget(self.adjust_button)
+        self.btn_copy_today = QPushButton("复制今日值日名单")
+        self.btn_copy_today.setMinimumHeight(40)
+        self.btn_copy_today.setToolTip("把当前教室、清洁区和被罚临时小组的成员复制到剪贴板，方便发到班级群")
+        self.btn_copy_today.clicked.connect(self._copy_today_text)
+        v3.addWidget(self.btn_copy_today)
 
         self.lb_today_hint = QLabel(
             "不点「换下一组」就一直保持这组值日；下拉框可直接改当前值日组，触屏可上下滑动选组。"
@@ -834,6 +959,31 @@ class AdminWindow(QWidget):
         self.lb_today_hint.setWordWrap(True)
         v3.addWidget(self.lb_today_hint)
         lay.addWidget(p3)
+
+        # 被罚临时小组：不属于正式轮换，单独显示。
+        pp = self._panel()
+        vp = QVBoxLayout(pp)
+        vp.setContentsMargins(16, 14, 16, 14)
+        vp.setSpacing(8)
+        tp = QLabel("被罚临时小组")
+        tp.setObjectName("sec")
+        vp.addWidget(tp)
+        self.lb_penalty_summary = QLabel("暂无被罚同学。这里单独显示，不参与正式轮换。")
+        self.lb_penalty_summary.setObjectName("hint")
+        self.lb_penalty_summary.setWordWrap(True)
+        vp.addWidget(self.lb_penalty_summary)
+        prow = QHBoxLayout()
+        self.btn_penalty_pick = QPushButton("选择被罚同学…")
+        self.btn_penalty_pick.setMinimumHeight(40)
+        self.btn_penalty_pick.clicked.connect(self._choose_penalty)
+        self.btn_penalty_clear = QPushButton("清空被罚名单")
+        self.btn_penalty_clear.setMinimumHeight(40)
+        self.btn_penalty_clear.clicked.connect(self._clear_penalty)
+        prow.addWidget(self.btn_penalty_pick)
+        prow.addWidget(self.btn_penalty_clear)
+        prow.addStretch(1)
+        vp.addLayout(prow)
+        lay.addWidget(pp)
         lay.addStretch(1)
 
         scroll.setWidget(host)
@@ -873,7 +1023,7 @@ class AdminWindow(QWidget):
         layout.addWidget(choices)
         for kind, label in (("classroom", "教室"), ("cleaning", "清洁区")):
             for group in self.store.duty_at(kind):
-                choices.addItem(f"{label}  ·  {group['name']}", (kind, group['id']))
+                choices.addItem(f"{label}  ·  {self.store.display_name(kind, group)}", (kind, group['id']))
         layout.addWidget(QLabel("直接替换、添加或删除姓名，换行或顿号分隔。\n只改所选小组，本区域换组后恢复。"))
         edit = QPlainTextEdit()
         layout.addWidget(edit)
@@ -902,6 +1052,138 @@ class AdminWindow(QWidget):
         layout.addLayout(row)
         dlg.exec()
 
+    # ---------------------------------------------------------------- 被罚临时小组
+    def _sync_penalty_ui(self):
+        names = self.store.penalty_members
+        if hasattr(self, "lb_penalty_summary"):
+            if names:
+                self.lb_penalty_summary.setText(
+                    f"当前被罚（{len(names)} 人）：" + "、".join(names) +
+                    "。他们单独组成被罚临时小组，不参与正式轮换，也不改动正式名单。")
+            else:
+                self.lb_penalty_summary.setText("暂无被罚同学。这里单独显示，不参与正式轮换。")
+        if hasattr(self, "btn_penalty_clear"):
+            self.btn_penalty_clear.setEnabled(bool(names))
+        if hasattr(self, "btn_penalty_pick"):
+            self.btn_penalty_pick.setText("修改被罚名单…" if names else "选择被罚同学…")
+
+    def _choose_penalty(self):
+        dlg = QDialog(self)
+        dlg.setWindowTitle("选择被罚同学")
+        dlg.setObjectName("penaltyDialog")
+        dlg.resize(440, 470)
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(8)
+        intro = QLabel("勾选被罚的同学，可多选；也可在下面手动填写名单里没有的名字。"
+                       "被罚同学单独组成临时小组，不参与正式轮换。")
+        intro.setWordWrap(True)
+        intro.setObjectName("hint")
+        layout.addWidget(intro)
+        search = QLineEdit()
+        search.setPlaceholderText("搜索姓名…")
+        search.setMinimumHeight(36)
+        layout.addWidget(search)
+
+        seen, names = set(), []
+        for pool in (self.store.groups, self.store.state.get("q_groups") or []):
+            for g in pool:
+                for n in split_members(g.get("members", "")):
+                    if n not in seen:
+                        seen.add(n)
+                        names.append(n)
+        chosen = set(self.store.penalty_members) & set(names)
+        listw = QListWidget()
+        listw.setObjectName("penaltyList")
+        listw.setStyleSheet("QListWidget{font-size:14px} QListWidget::item{min-height:34px;padding:4px 6px}")
+        for n in names:
+            it = QListWidgetItem(n)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if n in chosen else Qt.Unchecked)
+            listw.addItem(it)
+        enable_touch_scroll(listw)
+        layout.addWidget(listw, 1)
+
+        def filter_items(text):
+            key = text.strip().lower()
+            for i in range(listw.count()):
+                it = listw.item(i)
+                it.setHidden(bool(key) and key not in it.text().lower())
+        search.textChanged.connect(filter_items)
+
+        layout.addWidget(QLabel("名单里没有的名字（用顿号、空格或换行分隔）："))
+        extra = QPlainTextEdit()
+        extra.setPlaceholderText("例如：外班借读生、值日班长")
+        extra.setFixedHeight(62)
+        extra_names = [n for n in self.store.penalty_members if n not in set(names)]
+        extra.setPlainText("、".join(extra_names))
+        layout.addWidget(extra)
+
+        def save():
+            picked = []
+            for i in range(listw.count()):
+                it = listw.item(i)
+                if it.checkState() == Qt.Checked:
+                    picked.append(it.text())
+            picked.extend(split_members(extra.toPlainText()))
+            self.store.set_penalty(picked)
+            self._sync_penalty_ui()
+            if self.tabs.currentIndex() == 0:
+                self.refresh_today()
+            self.data_changed.emit()
+            dlg.accept()
+
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(dlg.reject)
+        row.addWidget(cancel)
+        ok = QPushButton("保存被罚名单")
+        ok.setObjectName("primary")
+        ok.clicked.connect(save)
+        row.addWidget(ok)
+        layout.addLayout(row)
+        dlg.exec()
+        dlg.deleteLater()
+
+    def _clear_penalty(self):
+        if not self.store.penalty_members:
+            return
+        if QMessageBox.question(
+                self, "清空被罚名单", "确定清空被罚临时小组吗？这不会改动正式小组名单。",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.store.clear_penalty()
+        self._sync_penalty_ui()
+        if self.tabs.currentIndex() == 0:
+            self.refresh_today()
+        self.data_changed.emit()
+
+    def _copy_today_text(self):
+        """复制今日值日文字，方便老师发到班级群或贴在黑板上。"""
+        plan = self.store.resolve()
+        lines = [f"值日安排 · {plan.date_cn} {plan.weekday_cn}"]
+        if self.store.show_classroom:
+            for g in self.store.classroom_at():
+                ms = "、".join(split_members(g.get("members", ""))) or "未填写姓名"
+                lines.append(f"教室值日（{g.get('name', '')}）：{ms}")
+        if self.store.show_cleaning:
+            area_name = (self.store.cleaning_area or {}).get("name") or "清洁区"
+            for g in self.store.duty_at("cleaning"):
+                ms = "、".join(split_members(g.get("members", ""))) or "未填写姓名"
+                lines.append(f"{area_name}（{g.get('name', '')}）：{ms}")
+        penalty = self.store.penalty_members
+        if penalty:
+            lines.append("被罚临时小组：" + "、".join(penalty))
+        text = "\n".join(lines)
+        try:
+            QApplication.clipboard().setText(text)
+            self.btn_copy_today.setText("已复制 ✓")
+            QTimer.singleShot(1600, lambda: self.btn_copy_today.setText("复制今日值日名单"))
+        except Exception:
+            pass
+        return text
+
     def _update_classroom_members(self):
         g = self.store.current_classroom()
         if not g:
@@ -910,7 +1192,7 @@ class AdminWindow(QWidget):
         ms = split_members(g.get("members", ""))
         if self.store.paired:
             self.lb_classroom_members.setText("\n".join(
-                f"{group['name']}    {group['members'] or '未填写姓名'}"
+                f"{self.store.display_name('classroom', group)}    {group['members'] or '未填写姓名'}"
                 for group in self.store.classroom_at()))
             return
         self.lb_classroom_members.setText("成员：" + ("、".join(ms) if ms else "（未填写）"))
@@ -918,7 +1200,7 @@ class AdminWindow(QWidget):
     def _update_cleaning_members(self):
         if self.store.show_cleaning and self.store.group_count("cleaning") == 2:
             self.lb_cleaning_members.setText("\n".join(
-                f"{group['name']}    {group['members'] or '未填写姓名'}"
+                f"{self.store.display_name('cleaning', group)}    {group['members'] or '未填写姓名'}"
                 for group in self.store.duty_at("cleaning")))
             return
         target = "cleaning" if self.store.group_mode == "separate" else "classroom"
@@ -929,11 +1211,11 @@ class AdminWindow(QWidget):
         ms = split_members(g.get("members", ""))
         self.lb_cleaning_members.setText("成员：" + ("、".join(ms) if ms else "（未填写）"))
 
-    @staticmethod
-    def _group_text(group) -> str:
+    def _group_text(self, group, kind: str = "classroom") -> str:
         ms = split_members(group.get("members", ""))
         detail = "、".join(ms) if ms else "未填写姓名"
-        return f"{group.get('name', '')}  ·  {detail}"
+        name = self.store.display_name(kind, group) if hasattr(self, "store") else group.get("name", "")
+        return f"{name}  ·  {detail}"
 
     def _advance(self):
         self._advance_kind("both")
@@ -1013,7 +1295,7 @@ class AdminWindow(QWidget):
             if not class_groups:
                 self.cb_classroom.addItem("请先在「小组管理」中添加小组", None)
             for g in class_groups:
-                self.cb_classroom.addItem(self._group_text(self.store.effective("classroom", g)), g.get("id"))
+                self.cb_classroom.addItem(self._group_text(self.store.effective("classroom", g), "classroom"), g.get("id"))
             if plan.classroom:
                 i = self.cb_classroom.findData(plan.classroom.get("id"))
                 if i >= 0:
@@ -1027,8 +1309,12 @@ class AdminWindow(QWidget):
             self.cb_cleaning.clear()
             if not clean_groups:
                 self.cb_cleaning.addItem("请先在「小组管理」中添加小组", None)
-            for g in clean_groups:
-                self.cb_cleaning.addItem(self._group_text(self.store.effective("cleaning", g)), g.get("id"))
+            # 共用名单 + 清洁区倒序：下拉列表按实际值日顺序排列（视觉上仍是第1组→第N组），
+            # 内部数据与轮换方向保持倒序不变。
+            ordered_clean = list(reversed(clean_groups)) if (
+                self.store.group_mode == "shared" and self.store.cleaning_direction == "reverse") else clean_groups
+            for g in ordered_clean:
+                self.cb_cleaning.addItem(self._group_text(self.store.effective("cleaning", g), "cleaning"), g.get("id"))
             current = plan.areas[0][1] if plan.areas else None
             if current:
                 i = self.cb_cleaning.findData(current.get("id"))
@@ -1046,6 +1332,7 @@ class AdminWindow(QWidget):
         finally:
             self._loading = False
         self._refresh_auto_switch_banner()
+        self._sync_penalty_ui()
 
     # ================================================================ 小组管理
     def _page_groups(self) -> QWidget:
@@ -1236,7 +1523,7 @@ class AdminWindow(QWidget):
                 item.setForeground(QColor(C["accent"]))
             self.table.setItem(r, 0, item)
             for col, pool in enumerate(pools, 1):
-                names = "、".join(g["name"] for g in self.store.duty_at(pool, r))
+                names = "、".join(self.store.display_name(pool, g) for g in self.store.duty_at(pool, r))
                 self.table.setItem(r, col, QTableWidgetItem(names or "—"))
 
     # ================================================================ 更换记录
@@ -1480,6 +1767,33 @@ class AdminWindow(QWidget):
         size_row.addWidget(QLabel("姓名字号"))
         size_row.addWidget(self.name_scale, 1)
         v2.addLayout(size_row)
+
+        # 悬浮窗圆角大小
+        radius_row = QHBoxLayout()
+        radius_row.setSpacing(10)
+        radius_row.addWidget(QLabel("圆角大小"))
+        self.sl_radius = QSlider(Qt.Horizontal)
+        self.sl_radius.setRange(0, 40)
+        self.sl_radius.setMinimumHeight(32)
+        self.sl_radius.setTracking(False)
+        self.sl_radius.setToolTip("拖动调整悬浮窗外框圆角；0 为直角，默认跟随主题")
+        self.sl_radius.valueChanged.connect(self._change_float_radius)
+        radius_row.addWidget(self.sl_radius, 1)
+        self.lb_radius = QLabel("跟随主题")
+        self.lb_radius.setMinimumWidth(68)
+        radius_row.addWidget(self.lb_radius)
+        self.btn_radius_default = QPushButton("默认")
+        self.btn_radius_default.setFixedWidth(52)
+        self.btn_radius_default.clicked.connect(self._reset_float_radius)
+        radius_row.addWidget(self.btn_radius_default)
+        v2.addLayout(radius_row)
+
+        self.ck_resize_lock = QCheckBox("锁定悬浮窗放大缩小（只会保持当前尺寸，仍可移动）")
+        self.ck_resize_lock.toggled.connect(lambda on: self._float_option("float_resize_locked", on))
+        v2.addWidget(self.ck_resize_lock)
+        self.ck_penalty_float = QCheckBox("悬浮窗显示被罚临时小组")
+        self.ck_penalty_float.toggled.connect(lambda on: self._float_option("show_penalty_on_float", on))
+        v2.addWidget(self.ck_penalty_float)
 
         self.ck_float_lock = QCheckBox("悬浮窗换组需要方向解锁（防止学生偷换）")
         self.ck_float_lock.toggled.connect(self._toggle_float_lock)
@@ -1848,10 +2162,8 @@ class AdminWindow(QWidget):
         vu.setSpacing(10)
         tu = QLabel("版本更新")
         tu.setObjectName("sec")
-        self.web_button = QPushButton("官网与远程管理…")
-        # 桌面离线版不提供网站与远程管理入口；保留对象名兼容旧测试/数据。
-        self.web_button.setVisible(False)
-        self.web_button.setEnabled(False)
+        self.web_button = QPushButton("官网与远程管理（扫码绑定）…")
+        self.web_button.clicked.connect(self._open_web_portal)
         vu.addWidget(self.web_button)
         vu.addWidget(tu)
         self.ck_update = QCheckBox("启动时及每 6 小时检查更新")
@@ -1951,6 +2263,13 @@ class AdminWindow(QWidget):
         self.section.idClicked.connect(self.settings_stack.setCurrentIndex)
         return page
 
+    def _open_web_portal(self):
+        portal = getattr(self.store, "portal", None)
+        if portal is None:
+            QMessageBox.information(self, "官网连接", "官网连接组件尚未就绪，请重启程序后再试。")
+            return
+        portal.show_dialog(self)
+
     def _select_skin(self, key):
         if not self._loading:
             self.store.set_setting("skin", key)
@@ -2015,6 +2334,14 @@ class AdminWindow(QWidget):
             val = int(float(s.get("opacity", 0.65)) * 100)
             self.sl_opacity.setValue(val)
             self.lb_opacity.setText(f"{val}%")
+            radius = s.get("float_radius", -1)
+            radius = radius if type(radius) is int and -1 <= radius <= 40 else -1
+            self.sl_radius.blockSignals(True)
+            self.sl_radius.setValue(18 if radius < 0 else radius)
+            self.sl_radius.blockSignals(False)
+            self.lb_radius.setText("跟随主题" if radius < 0 else f"{radius} px")
+            self.ck_resize_lock.setChecked(bool(s.get("float_resize_locked", False)))
+            self.ck_penalty_float.setChecked(bool(s.get("show_penalty_on_float", True)))
             self.ck_auto.setChecked(autostart.is_enabled())
             path = data_path()
             self.lb_datapath.setToolTip(path)
@@ -2624,6 +2951,23 @@ class AdminWindow(QWidget):
         if self._loading:
             return
         self.store.set_setting("opacity", v / 100.0)
+
+    def _change_float_radius(self, value: int):
+        self.lb_radius.setText(f"{int(value)} px")
+        if self._loading:
+            return
+        self.store.set_setting("float_radius", int(value))
+
+    def _reset_float_radius(self):
+        if self._loading:
+            return
+        self.store.set_setting("float_radius", -1)
+        self._loading = True
+        try:
+            self.sl_radius.setValue(18)
+            self.lb_radius.setText("跟随主题")
+        finally:
+            self._loading = False
 
     def _toggle_autostart(self, on: bool):
         if self._loading:

@@ -1,5 +1,42 @@
 <?php
 declare(strict_types=1);
+function connectRequest(): never {
+    global $ip,$action,$in,$db,$c;
+    if ($action==='connect_start') {
+        limit('connect_start:'.$ip,30,600);
+        $label=trim(text('label',80));
+        if ($label==='') $label='教室电脑';
+        if (mb_strlen($label)>40) fail('设备名称最多 40 字');
+        $secret=text('secret',128);
+        if (!preg_match('/^[a-f0-9]{64}$/D',$secret)) fail('绑定请求格式不正确');
+        $id=bin2hex(random_bytes(16));
+        $now=time();
+        $expires=$now+600;
+        try { query('DELETE FROM connects WHERE expires<UNIX_TIMESTAMP() LIMIT 200'); }
+        catch (Throwable $e) { fail('站点尚未升级到扫码绑定版本，请联系管理员执行 upgrade-205.sql',503); }
+        query('INSERT INTO connects(id,secret_hash,label,created,expires,status) VALUES(?,?,?,?,?,?)',
+            [$id,digest($secret),$label,$now,$expires,'pending']);
+        respond(['id'=>$id,'expires'=>$expires,'origin'=>$c['origin'],'status'=>'pending']);
+    }
+    // connect_poll：桌面端凭 secret 领取已批准的一次性设备凭证。
+    $id=text('id',64);
+    $secret=text('secret',128);
+    if (!preg_match('/^[a-f0-9]{32}$/D',$id) || !preg_match('/^[a-f0-9]{64}$/D',$secret)) fail('绑定请求格式不正确');
+    $row=query('SELECT * FROM connects WHERE id=?',[$id])->fetch();
+    if (!$row || !hash_equals($row['secret_hash'],digest($secret))) fail('绑定请求不存在或已失效，请重新生成',404);
+    if ((int)$row['expires']<time()) {
+        query('DELETE FROM connects WHERE id=?',[$id]);
+        fail('绑定请求已过期，请在电脑上重新生成二维码',410);
+    }
+    if ($row['status']==='pending') respond(['status'=>'pending','expires'=>(int)$row['expires']]);
+    if ($row['status']==='approved' && $row['claim_token']) {
+        $db->beginTransaction();
+        query('UPDATE connects SET status=?,claim_token=NULL WHERE id=? AND status=?',['claimed',$id,'approved']);
+        $db->commit();
+        respond(['status'=>'approved','token'=>$row['claim_token'],'origin'=>$c['origin']]);
+    }
+    fail('该绑定请求已完成或已取消，请在电脑上重新生成二维码',409);
+}
 function deviceRequest(): never {
     global $ip,$action,$in,$db;
     $key=text('token',64);
@@ -41,6 +78,24 @@ function deviceRequest(): never {
 }
 function manage(int $uid): never {
     global $db,$action,$c,$in;
+    if ($action==='connect_approve') {
+        // 只有扫描/打开电脑上二维码里的一次性链接（带 secret）的已登录用户才能确认绑定。
+        $id=text('id',64);
+        $key=text('key',128);
+        if (!preg_match('/^[a-f0-9]{32}$/D',$id) || !preg_match('/^[a-f0-9]{64}$/D',$key)) fail('绑定请求格式不正确');
+        limit('connect_approve:'.$uid,30,600);
+        $db->beginTransaction();
+        $row=query('SELECT * FROM connects WHERE id=? FOR UPDATE',[$id])->fetch();
+        if (!$row || $row['status']!=='pending' || (int)$row['expires']<time()) { $db->rollBack(); fail('绑定请求已失效，请在电脑上重新生成二维码',410); }
+        if (!hash_equals($row['secret_hash'],digest($key))) { $db->rollBack(); fail('绑定链接无效，请在电脑上重新生成二维码',403); }
+        $label=trim($row['label'])?:'教室电脑';
+        $token=secret();
+        query('INSERT INTO devices(owner,label,token,result) VALUES (?,?,?,?)',[$uid,$label,digest($token),'等待首次同步']);
+        $deviceId=(int)$db->lastInsertId();
+        query('UPDATE connects SET owner=?,device_id=?,status=?,claim_token=? WHERE id=? AND status=?',[$uid,$deviceId,'approved',$token,$id,'pending']);
+        $db->commit();
+        respond(['ok'=>true,'device'=>$deviceId]);
+    }
     if ($action==='list') {
         $devices=query('SELECT id,label,seen,snapshot,result, pending IS NOT NULL AS waiting FROM devices WHERE owner=? ORDER BY id',[$uid])->fetchAll();
         foreach($devices as &$d) $d['snapshot']=json_decode($d['snapshot']??'null',true);
@@ -89,7 +144,7 @@ function manage(int $uid): never {
             foreach ($changes as $key=>$v) {
                 if (!array_key_exists($key,$snap['options'])) fail('设备不支持该选项');
                 $valid=match($key) {
-                    'skin'=>in_array($v,['glass','teal','warm','chalk','paper','exercise','sticky','kraft','linen','contrast','berry','blueprint'],true),
+                    'skin'=>in_array($v,['glass','teal','warm','chalk','paper','exercise','sticky','kraft','linen','contrast','berry','blueprint','fluent'],true),
                     'cleaning_direction'=>in_array($v,['forward','reverse'],true),
                     'classroom_layout'=>in_array($v,['single','side','stack','current_next','paired'],true),
                     'float_scale'=>is_numeric($v) && in_array((float)$v,[0.75,0.9,1.0,1.1,1.25,1.5],true),
@@ -98,7 +153,7 @@ function manage(int $uid): never {
                     'remind_silent'=>is_string($v) && ($v==='' || preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/D',$v)),
                     'position_locked','click_through','always_on_top','show_date','show_weekday','show_elapsed','show_members',
                     'cleaning_paired','float_switch_locked','web_only_switch','anim_enabled','anim_splash','anim_entrance','anim_switch',
-                    'anim_low_power','remind_native','remind_classisland','remind_skip_weekend'=>is_bool($v),
+                    'anim_low_power','remind_native','remind_classisland','remind_skip_weekend','float_resize_locked','show_penalty_on_float'=>is_bool($v),
                     default=>false
                 };
                 if (!$valid) fail('设置格式有误，请检查时间和选项');

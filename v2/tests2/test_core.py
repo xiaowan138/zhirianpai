@@ -172,11 +172,11 @@ os.remove(p1)
 check("v1 设置映射函数", v1_settings_map({"always_on_top": True})["always_on_top"] is True)
 
 print("== 内置外观 ==")
-check("12 套外观齐全", len(theme.SKINS) == 12 and set(theme.SKIN_ORDER) == set(theme.SKINS))
+check("13 套外观齐全（含新增云白管理台）", len(theme.SKINS) == 13 and set(theme.SKIN_ORDER) == set(theme.SKINS))
 for key in theme.SKIN_ORDER:
     s = theme.get(key)
     check(f"皮肤 {key} 有名称", bool(s.name))
-check("默认皮肤存在", theme.get(theme.DEFAULT_SKIN).key == theme.DEFAULT_SKIN)
+check("默认皮肤存在且为旧版雾面玻璃", theme.get(theme.DEFAULT_SKIN).key == theme.DEFAULT_SKIN and theme.DEFAULT_SKIN == "glass" and theme.get("glass").kind == "glass")
 
 print()
 if FAILED:

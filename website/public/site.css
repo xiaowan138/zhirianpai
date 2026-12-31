@@ -639,6 +639,41 @@ html[data-theme=dark] #notice{background:#f2f2f2;color:#1f1f1f}
 #deviceSave{margin-top:18px}
 #deviceForm .modal-head,#groupEditor .modal-head{margin-bottom:14px}
 
+/* 16 扫码绑定待确认面板与可视化新手引导 ---------------------------------- */
+.connect-panel{
+  margin:0 0 14px;padding:14px 16px;border:1px solid var(--accent-border);border-radius:var(--radius-lg);
+  background:var(--accent-soft);display:grid;gap:10px;
+}
+.connect-head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.connect-head strong{font-size:14px;color:var(--accent-ink)}
+.connect-head span{font-size:12.5px;line-height:1.7;color:var(--text-2)}
+.connect-item{
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+}
+.connect-item .connect-info{flex:1 1 220px;min-width:0;display:grid;gap:2px}
+.connect-item .connect-info strong{font-size:13.5px;line-height:1.5;color:var(--text)}
+.connect-item .connect-info span{font-size:12px;line-height:1.6;color:var(--text-3)}
+.connect-item .connect-ops{display:flex;flex-wrap:wrap;gap:6px}
+.tour-root[hidden]{display:none}
+.tour-root{position:fixed;inset:0;z-index:260;pointer-events:none}
+.tour-mask{position:fixed;inset:0;background:rgba(15,23,42,.55);pointer-events:auto}
+.tour-ring{
+  position:fixed;border:3px solid #4aa3ff;border-radius:10px;box-shadow:0 0 0 9999px rgba(15,23,42,.55);
+  pointer-events:none;transition:all .22s ease;background:transparent;
+}
+.tour-card{
+  position:fixed;z-index:2;width:min(340px,calc(100vw - 24px));padding:16px 18px;border-radius:10px;
+  background:var(--surface);color:var(--text);border:1px solid var(--border-strong);box-shadow:var(--shadow-lg);
+  pointer-events:auto;
+}
+.tour-step{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--accent)}
+.tour-card h3{margin:0 0 6px;font-size:16px;line-height:1.4;font-weight:650}
+.tour-card p{margin:0;font-size:13px;line-height:1.75;color:var(--text-2)}
+.tour-actions{display:flex;align-items:center;gap:8px;margin-top:14px}
+.tour-actions .tour-spacer{flex:1}
+.tour-actions .btn{padding:6px 12px;font-size:13px}
+
 /* 15 响应式与动效 --------------------------------------------------------- */
 @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes slideIn{from{opacity:.5}to{opacity:1}}

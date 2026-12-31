@@ -397,6 +397,9 @@ class InstallerWindow(QDialog):
                 args = [self.root / APP_EXE]
                 if '--connect' in sys.argv:
                     args.append('--connect')
+                for arg in sys.argv[1:]:
+                    if arg.startswith('--autobind='):
+                        args.append(arg)
                 state.spawn_executable(args)
             except OSError as exc:
                 QMessageBox.warning(self, "无法启动值日安排", str(exc))

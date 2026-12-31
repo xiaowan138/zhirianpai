@@ -47,8 +47,10 @@ $action=text('action'); $ip=$_SERVER['REMOTE_ADDR'];
 if (random_int(1,100)===1) {
     query('DELETE FROM limits_web WHERE expires<UNIX_TIMESTAMP() LIMIT 500');
     query('DELETE FROM pairs WHERE expires<UNIX_TIMESTAMP() LIMIT 500');
+    try { query('DELETE FROM connects WHERE expires<UNIX_TIMESTAMP() LIMIT 500'); } catch (Throwable $e) {}
 }
 require dirname(__DIR__).'/devices.php';
+if (in_array($action,['connect_start','connect_poll'],true)) connectRequest();
 if (in_array($action,['bind','sync','detach'],true)) deviceRequest();
 if (($_SERVER['HTTP_ORIGIN']??'')!==$c['origin']) fail('请从本站操作',403);
 ini_set('session.use_strict_mode','1');

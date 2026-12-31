@@ -49,6 +49,7 @@ def _build_exe(name, script, folder, datas=()):
         datas=[(str(source), target) for source, target in datas],
         excludes=["tkinter", "unittest", "pydoc", "doctest", "PySide6.QtMultimedia",
                   "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtWebEngineCore"],
+        hiddenimports=["segno"],
     ))
     source = spec.read_text(encoding="utf-8")
     before, after = source.split("pyz = PYZ(", 1)
@@ -124,8 +125,11 @@ def _selftest_main(exe: Path, *args: str) -> None:
 
 def build_main() -> Path:
     names = ("app.ico", "tray.png", "logo.png")
-    exe = _build_exe(Path(APP_EXE).stem, "main2.py", "main",
-                     [(ASSETS / name, "app2/assets") for name in names])
+    datas = [(ASSETS / name, "app2/assets") for name in names]
+    homepage = ROOT.parent / "website" / "homepage.json"
+    if homepage.is_file():
+        datas.append((homepage, "website"))
+    exe = _build_exe(Path(APP_EXE).stem, "main2.py", "main", datas)
     _selftest_main(exe, "--check-settings")
     return exe
 

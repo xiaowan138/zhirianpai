@@ -1,4 +1,4 @@
-"""桌面离线版：不创建网站远程管理、隐藏网页入口、清理历史网页锁。"""
+"""V2.0.5：支持官网扫码绑定；未连接官网时清理历史网页锁，连接后保留。"""
 import copy
 import os
 import sys
@@ -15,7 +15,7 @@ from app2.offline import prepare_offline_store
 
 ROOT = Path(__file__).resolve().parents[2]
 app = QApplication([])
-assert EDITION_LABEL == "离线版" and BUILD_TAG == "20261226"
+assert EDITION_LABEL == "桌面版" and BUILD_TAG == "20261231"
 with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work, LOCALAPPDATA=work):
     path = str(Path(work) / "offline.json")
     store = Store(path)
@@ -36,13 +36,17 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert prepare_offline_store(stale) is False
 
     admin = AdminWindow(stale)
-    assert admin.lb_tip.text().endswith(f"{EDITION_LABEL} · {BUILD_TAG}") and "离线版" in admin.lb_tip.text()
-    assert admin.web_button.isHidden() and not admin.web_button.isEnabled()
-
+    assert admin.lb_tip.text().endswith(f"{EDITION_LABEL} · {BUILD_TAG}") and "桌面版" in admin.lb_tip.text()
+    # V2.0.5 重新开放官网扫码绑定入口
+    assert not admin.web_button.isHidden() and admin.web_button.isEnabled()
     main_src = (ROOT / "v2" / "main2.py").read_text(encoding="utf-8")
-    for forbidden in ("store.portal", "from app2.portal", "打开官网", "远程管理 · 恢复码解绑", "store.portal.show_dialog"):
-        assert forbidden not in main_src, forbidden
+    assert "from app2.portal import Portal" in main_src and "store.portal = Portal(store, close_admin)" in main_src
+    assert "打开官网 / 扫码绑定设备" in main_src
     assert "prepare_offline_store" in main_src
-    assert "packaged-portal" not in main_src
+    # 扫码绑定接口与二维码工具存在
+    from app2.portal import official_site, bind_url, qr_pixmap
+    assert bind_url("https://duty.example.org", "abc", "def").startswith("https://duty.example.org/?bind=abc")
+    pm = qr_pixmap("https://duty.example.org/?bind=abc&k=def", 160)
+    assert pm is not None and not pm.isNull() and pm.width() > 50
 
 print("offline desktop edition checks passed")

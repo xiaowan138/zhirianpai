@@ -109,6 +109,9 @@ class ResizeHandle(QWidget):
         p.end()
 
     def mousePressEvent(self, e):
+        if self.window().property("resize_locked"):
+            e.accept()
+            return
         if e.button() != Qt.LeftButton:
             return super().mousePressEvent(e)
         self._press = e.globalPosition().toPoint()
@@ -143,7 +146,7 @@ class FloatPanel(QWidget):
         self.store = store
 
     def paintEvent(self, event):
-        skin = theme.get(self.store.settings.get("skin"))
+        skin = theme.float_skin(self.store)
         with QPainter(self) as painter:
             theme.paint_panel(painter, QRectF(self.rect()), skin, self.store.settings["opacity"])
 
@@ -307,7 +310,8 @@ class QuickGroupPopup(QFrame):
             if g.get("id") == current_id:
                 self.list.setCurrentItem(item)
         self.list.itemClicked.connect(self._pick)
-        enable_touch_scroll(self.list)
+        # 快捷切换面板单独调慢惯性，避免手指轻轻一划跳过好几组。
+        enable_touch_scroll(self.list, max_flick=1.15, friction=0.76, gain=0.5)
         lay.addWidget(self.list, 1)
 
         self.setFixedWidth(292)
@@ -471,6 +475,7 @@ class FloatWindow(QWidget):
         self._switch_unlock_until = 0.0
         self._pending_switch = None
         self._unlock_popup = None
+        self._menu = None
 
         self.setWindowTitle("值日安排")
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -510,7 +515,10 @@ class FloatWindow(QWidget):
         """按内容实际高度调整窗口高度
 
         QScrollArea 的 sizeHint 不反映内容，直接用 body 的 sizeHint。
+        开启「锁定放大缩小」后不再自动改高度，保持用户锁定的尺寸。
         """
+        if bool(self.store.settings.get("float_resize_locked", False)):
+            return
         try:
             self.root.layout().activate()
             body_lay = self.body.layout()
@@ -670,6 +678,8 @@ class FloatWindow(QWidget):
         self._update_scale()
         if hasattr(self, "classroom_lay"):
             self._apply_dual_layout()
+        if getattr(self, "_handle", None) is not None:
+            self._handle.raise_()
 
     # ------------------------------------------------------------ 界面
     def _custom_background_path(self) -> str:
@@ -697,8 +707,8 @@ class FloatWindow(QWidget):
         except OSError:
             self.bg_label.hide()
             return
-        skin = theme.get(self.store.settings.get("skin"))
-        key = (path, stamp, w, h, round(dpr, 2), round(opacity, 2), skin.key)
+        skin = theme.float_skin(self.store)
+        key = (path, stamp, w, h, round(dpr, 2), round(opacity, 2), skin.key, skin.radius)
         if key == self._bg_key:
             return
         img = QImage(path)
@@ -859,6 +869,36 @@ class FloatWindow(QWidget):
         self.area_lay.setContentsMargins(0, 0, 0, 0)
         self.area_lay.setSpacing(6)
         body_lay.addWidget(self.area_box)
+
+        # 被罚临时小组：不属于正式小组，单列一张卡片，不参与轮换。
+        self.penalty_card = DutyCard()
+        self.penalty_card.setObjectName("dutyCard")
+        self.penalty_card.setAttribute(Qt.WA_StyledBackground, True)
+        self.penalty_card.setCursor(Qt.ArrowCursor)
+        self.penalty_card.setToolTip("被罚临时小组（不参与正式轮换）")
+        self.penalty_card.clicked.connect(self._edit_penalty)
+        pl = QVBoxLayout(self.penalty_card)
+        pl.setContentsMargins(15, 11, 15, 13)
+        pl.setSpacing(6)
+        prow = QHBoxLayout()
+        prow.setSpacing(6)
+        self.lb_penalty_dot = QLabel("●")
+        self.lb_penalty_dot.setObjectName("cardDot")
+        self.lb_penalty_dot.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.lb_penalty_tag = QLabel("被罚临时小组")
+        self.lb_penalty_tag.setObjectName("cardLabel")
+        self.lb_penalty_tag.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        prow.addWidget(self.lb_penalty_dot)
+        prow.addWidget(self.lb_penalty_tag)
+        prow.addStretch(1)
+        pl.addLayout(prow)
+        self.lb_penalty_names = QLabel("")
+        self.lb_penalty_names.setObjectName("dutyNames")
+        self.lb_penalty_names.setWordWrap(True)
+        self.lb_penalty_names.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        pl.addWidget(self.lb_penalty_names)
+        self.penalty_card.hide()
+        body_lay.addWidget(self.penalty_card)
         body_lay.addStretch(1)
 
         self.scroll.setWidget(self.body)
@@ -1007,8 +1047,33 @@ class FloatWindow(QWidget):
         act_quit.triggered.connect(self.quit_app.emit)
         m.addAction(act_quit)
 
-        m.exec(self.btn_menu.mapToGlobal(QPoint(0, self.btn_menu.height() + 4)))
-        m.deleteLater()
+        # 非阻塞弹出：不再用 exec() 进入嵌套事件循环。旧做法在某些触摸合成事件、
+        # 或后台线程/托盘通知并发时会让菜单卡住或点不动。先关掉旧菜单再弹出。
+        if self._menu is not None:
+            try:
+                self._menu.close()
+                self._menu.deleteLater()
+            except RuntimeError:
+                pass
+        self._menu = m
+        m.aboutToHide.connect(lambda menu=m: self._menu_closed(menu))
+        pos = self.btn_menu.mapToGlobal(QPoint(0, self.btn_menu.height() + 4))
+        m.popup(pos)
+
+    def _menu_closed(self, menu=None):
+        m = self._menu
+        if menu is not None and m is not menu:
+            try:
+                menu.deleteLater()
+            except RuntimeError:
+                pass
+            return
+        self._menu = None
+        if m is not None:
+            try:
+                m.deleteLater()
+            except RuntimeError:
+                pass
 
     def _switch_is_locked(self) -> bool:
         return (self.store.float_switch_locked
@@ -1111,7 +1176,7 @@ class FloatWindow(QWidget):
 
     def _apply_fonts(self):
         self._apply_metrics()
-        skin = theme.get(self.store.settings.get("skin"))
+        skin = theme.float_skin(self.store)
         self.lb_title.setFont(theme.font(skin.title_font, self._fs(12), True, skin.title_spacing))
         self.lb_date.setFont(ui_font(self._fs(9)))
         self.lb_today_tag.setFont(ui_font(self._fs(10.2), True))
@@ -1120,6 +1185,9 @@ class FloatWindow(QWidget):
                                True, skin.name_spacing * self._scale)
         self.lb_members.setFont(name_font)
         self._dual_names.setFont(name_font)
+        self.lb_penalty_names.setFont(name_font)
+        self.lb_penalty_tag.setFont(self.lb_today_tag.font())
+        self.lb_penalty_dot.setFont(self.lb_dot_today.font())
         self._dual_tag.setFont(self.lb_today_tag.font())
         self._dual_dot.setFont(self.lb_dot_today.font())
         self.lb_last_switch.setFont(ui_font(self._fs(8.6)))
@@ -1131,7 +1199,8 @@ class FloatWindow(QWidget):
             row["label"].setFont(ui_font(self._fs(10.2), True))
             row["names"].setFont(name_font)
         for i, card in enumerate([self.card_today, self._dual_card] +
-                                 [row["widget"] for row in self._area_rows()]):
+                                 [row["widget"] for row in self._area_rows()] +
+                                 [self.penalty_card]):
             card.skin = skin
             card.card_index = i if i < 2 else i - 1
             card.update()
@@ -1279,6 +1348,13 @@ class FloatWindow(QWidget):
     def refresh(self):
         fixed = bool(self.store.settings.get('position_locked'))
         self.setProperty('position_locked', fixed)
+        resize_locked = bool(self.store.settings.get('float_resize_locked', False))
+        self.setProperty('resize_locked', resize_locked)
+        self._handle.setVisible(not resize_locked)
+        if resize_locked:
+            self.setMinimumSize(120, 120)
+        else:
+            self.setMinimumSize(MIN_W, MIN_H)
         self.bar.setCursor(Qt.ArrowCursor if fixed else Qt.OpenHandCursor)
         self.buddy.setVisible(bool(self.store.settings.get('ai_enabled')))
         if (bool(self.windowFlags() & Qt.WindowStaysOnTopHint) != bool(self.store.settings.get("always_on_top"))
@@ -1325,6 +1401,7 @@ class FloatWindow(QWidget):
         self._last_pair = pair
         self._last_show_members = show_members
         self._update_last_switch()
+        self._sync_penalty_card()
         self._apply_fonts()
         if pair_changed:
             self._animate_switch()
@@ -1335,6 +1412,17 @@ class FloatWindow(QWidget):
         QTimer.singleShot(0, lambda full=full_fit: self._fit_to_content(shrink_only=not full))
         # 布局稳定后再量一次（隐藏的卡片刚显示时 sizeHint 还是 0）
         QTimer.singleShot(30, lambda: self._fit_to_content())
+
+    def _sync_penalty_card(self):
+        names = self.store.penalty_members
+        three = bool(self.store.settings.get("show_penalty_on_float", True))
+        self.penalty_card.setVisible(three and bool(names))
+        if three and names:
+            shown = "、".join(names) if self.store.settings.get("show_members", True) else "已隐藏姓名"
+            self.lb_penalty_names.setText(shown)
+
+    def _edit_penalty(self):
+        self.open_settings.emit()
 
     def _anim_on(self, key: str = "anim_switch") -> bool:
         """动画总开关 + 分项开关；低性能模式下一律关闭"""

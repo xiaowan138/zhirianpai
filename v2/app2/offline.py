@@ -9,9 +9,25 @@ from __future__ import annotations
 
 
 def prepare_offline_store(store) -> bool:
-    """清除历史远程换组锁；返回是否修改并保存了设置。"""
+    """清除没有官网可解锁的历史“仅网页换组”锁；返回是否修改并保存了设置。
+
+    V2.0.5 重新支持连接官网；若本机已绑定官网（connection.dat 存在有效 token），
+    保留网页端设置的锁定，只有未连接官网时才清除，避免卡住。
+    """
     if not bool(store.settings.get("web_only_switch", False)):
         return False
+    try:
+        from .data import app_dir
+        from .portal import protect
+        import json
+        from pathlib import Path
+        p = Path(app_dir()) / "connection.dat"
+        if p.exists():
+            cfg = json.loads(protect(p.read_bytes(), True))
+            if isinstance(cfg, dict) and cfg.get("token"):
+                return False
+    except Exception:
+        pass
     store.set_setting("web_only_switch", False, notify=False)
     store.save()
     return True

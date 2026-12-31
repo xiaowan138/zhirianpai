@@ -6,11 +6,11 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 root = Path(__file__).resolve().parents[2]
 web = root / 'website'
-dist = root / 'v2/dist2/V2.0.4'
-setup = dist / 'ClassDuty2-Setup-2.0.4-win-x64.exe'
-archive = dist / 'ClassDuty-Web-2.0.4.zip'
+dist = root / 'v2/dist2/V2.0.5'
+setup = dist / 'ClassDuty2-Setup-2.0.5-win-x64.exe'
+archive = dist / 'ClassDuty-Web-2.0.5.zip'
 files = ('部署教程.md', 'config.example.php', 'devices.php', 'verify.php',
-         'schema.sql', 'upgrade-204.sql', 'homepage.json', 'admin_lib.php',
+         'schema.sql', 'upgrade-204.sql', 'upgrade-205.sql', 'homepage.json', 'admin_lib.php',
          'site_release.php', 'update_pubkey.php', 'public/index.html',
          'public/site.css', 'public/school.svg', 'public/api.php', 'public/install.php', 'public/admin.php',
          'public/admin.html', 'public/admin.css', 'public/admin.js')
@@ -22,7 +22,7 @@ def digest(p):
 
 
 def package():
-    js, changes = re.subn(r"const hash='[a-f0-9]{64}';", f"const hash='{digest(setup)}';",
+    js, changes = re.subn(r"const hash='(?:[a-f0-9]{64}|__INSTALLER_SHA256__)';", f"const hash='{digest(setup)}';",
                           (web/'public/site.js').read_text(encoding='utf8'))
     if changes != 1:
         raise ValueError('Expected exactly one installer hash in site.js')

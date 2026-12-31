@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
-"""V2 外观系统：12 套皮肤 = 设计令牌 + 背景绘制 + 样式表
+"""V2 外观系统：13 套皮肤 = 设计令牌 + 背景绘制 + 样式表
 
 皮肤只描述「质感」，不描述布局。悬浮窗、管理界面都从皮肤取色和字体，
 因此切换皮肤只需要改一个 key，界面即时重绘。
 
-默认皮肤（key 仍为 "glass"，兼容旧配置）是方案 A 的 Fluent 管理台质感：
-中性灰白底、白色卡片、系统蓝 #0f6cbd、克制的圆角。其余 11 套皮肤保留原样。
+默认皮肤恢复为老版本的「雾面玻璃」（key 仍为 "glass"，旧配置无需迁移）；
+方案 A 的 Fluent 管理台质感另设 key="fluent"（「云白管理台」）。其余皮肤保留原样。
 """
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -115,8 +115,19 @@ class Skin:
 SKINS: Dict[str, Skin] = {
     # 默认皮肤：保留旧 key "glass" 以兼容已有设置与测试，但视觉改为方案 A 的
     # Fluent 管理台：白底、细边、系统蓝，不再使用深蓝渐变玻璃。
+    # 恢复 V2.0.2 及更早版本的默认「雾面玻璃」：深蓝灰渐变 + 半透明内卡。
+    # key 仍为 "glass"，旧数据无需迁移。新的「云白管理台」另设 key="fluent"。
     "glass": Skin(
-        key="glass", name="Fluent 云白", desc="中性灰白 · 系统蓝 · 清爽卡片", kind="fluent",
+        key="glass", name="雾面玻璃", desc="渐变蓝灰 · 半透明内卡", kind="glass",
+        bg_a="#384C6C", bg_b="#1E2E46", alpha=1.0,
+        card_bg="#FFFFFF", card_alpha=0.095,
+        card_border="#FFFFFF", card_border_alpha=0.09,
+        text="#FFFFFF", sub="#C3D0E2", accent="#8FBAFF",
+        radius=18, card_radius=13, title_font="yahei", name_font="yahei",
+        shadow=True, decor=("shadow",), icon="#FFFFFF",
+    ),
+    "fluent": Skin(
+        key="fluent", name="云白管理台", desc="中性灰白 · 系统蓝 · 清爽卡片", kind="fluent",
         bg_a="#FFFFFF", bg_b="#FFFFFF", alpha=1.0,
         card_bg="#F7F9FC", card_alpha=1.0,
         card_border="#DFE5EC", card_border_alpha=1.0, border_w=1.0,
@@ -209,7 +220,7 @@ SKINS: Dict[str, Skin] = {
 }
 
 SKIN_ORDER = ["glass", "teal", "warm", "chalk", "paper", "exercise", "sticky", "kraft",
-              "linen", "contrast", "berry", "blueprint"]
+              "linen", "contrast", "berry", "blueprint", "fluent"]
 DEFAULT_SKIN = "glass"
 
 # 管理界面固定用纸面配色：皮肤只影响悬浮窗，设置页必须始终可读
@@ -227,6 +238,17 @@ ADMIN = {
 
 def get(key: str) -> Skin:
     return SKINS.get(key) or SKINS[DEFAULT_SKIN]
+
+
+def float_skin(store_or_settings) -> Skin:
+    """悬浮窗实际使用的皮肤：应用用户自定义圆角（-1 跟随主题）。"""
+    settings = getattr(store_or_settings, "settings", store_or_settings)
+    skin = get(settings.get("skin"))
+    radius = settings.get("float_radius", -1)
+    if type(radius) is int and 0 <= radius <= 40:
+        return replace(skin, radius=float(radius),
+                       card_radius=float(max(0, radius - 5)))
+    return skin
 
 
 def color(hexstr: str, alpha: float = 1.0) -> QColor:

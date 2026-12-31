@@ -516,7 +516,7 @@ if (isPost() && postString('do') === 'install') {
             throw new RuntimeException('数据库连接失败，请核对主机、端口、数据库名、账号和密码，并确认数据库已经创建且账号有权限。');
         }
         $existingTables = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
-        $ourTables = ['users', 'devices', 'pairs', 'limits_web', 'reports'];
+        $ourTables = ['users', 'devices', 'pairs', 'limits_web', 'reports', 'connects'];
         $conflicts = array_values(array_intersect($ourTables, array_map('strval', $existingTables)));
         if ($conflicts !== []) {
             throw new RuntimeException('数据库中已经存在值日安排的数据表（' . implode('、', $conflicts) . '）。安装器不会覆盖已有站点数据，请换一个空数据库或改用已有站点升级流程。');
@@ -598,7 +598,7 @@ if (isPost() && postString('do') === 'install') {
             try {
                 if ($tablesCreated) {
                     $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-                    foreach (['reports', 'pairs', 'devices', 'limits_web', 'users'] as $table) {
+                    foreach (['connects', 'reports', 'pairs', 'devices', 'limits_web', 'users'] as $table) {
                         $pdo->exec('DROP TABLE IF EXISTS `' . $table . '`');
                     }
                     $pdo->exec('SET FOREIGN_KEY_CHECKS=1');

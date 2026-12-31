@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, APPDATA=tmp, L
         assert button.height() >= 89 and store.settings['skin'] == key
         image = fw.grab().toImage()
         pixels.add(hashlib.sha256(image.constBits()).digest())
-    assert len(pixels) == 12
+    assert len(pixels) == len(admin.skin_buttons) == 13
     saved = Store()
     saved.load()
     assert saved.settings['skin'] == key and not saved.settings['update_mirrors']

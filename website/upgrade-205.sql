@@ -1,0 +1,15 @@
+-- 扫码绑定：V2.0.5 新增 connects 表（不影响已有账号、设备与配对数据）。
+CREATE TABLE IF NOT EXISTS connects (
+ id CHAR(32) CHARACTER SET ascii PRIMARY KEY,
+ secret_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+ label VARCHAR(80) NOT NULL,
+ created INT UNSIGNED NOT NULL,
+ expires INT UNSIGNED NOT NULL,
+ owner BIGINT UNSIGNED NULL,
+ status VARCHAR(16) NOT NULL DEFAULT 'pending',
+ device_id INT UNSIGNED NULL,
+ claim_token CHAR(64) CHARACTER SET ascii NULL,
+ FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE,
+ FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+ INDEX (expires)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
