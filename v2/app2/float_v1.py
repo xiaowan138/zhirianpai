@@ -870,35 +870,6 @@ class FloatWindow(QWidget):
         self.area_lay.setSpacing(6)
         body_lay.addWidget(self.area_box)
 
-        # 被罚临时小组：不属于正式小组，单列一张卡片，不参与轮换。
-        self.penalty_card = DutyCard()
-        self.penalty_card.setObjectName("dutyCard")
-        self.penalty_card.setAttribute(Qt.WA_StyledBackground, True)
-        self.penalty_card.setCursor(Qt.ArrowCursor)
-        self.penalty_card.setToolTip("被罚临时小组（不参与正式轮换）")
-        self.penalty_card.clicked.connect(self._edit_penalty)
-        pl = QVBoxLayout(self.penalty_card)
-        pl.setContentsMargins(15, 11, 15, 13)
-        pl.setSpacing(6)
-        prow = QHBoxLayout()
-        prow.setSpacing(6)
-        self.lb_penalty_dot = QLabel("●")
-        self.lb_penalty_dot.setObjectName("cardDot")
-        self.lb_penalty_dot.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.lb_penalty_tag = QLabel("被罚临时小组")
-        self.lb_penalty_tag.setObjectName("cardLabel")
-        self.lb_penalty_tag.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        prow.addWidget(self.lb_penalty_dot)
-        prow.addWidget(self.lb_penalty_tag)
-        prow.addStretch(1)
-        pl.addLayout(prow)
-        self.lb_penalty_names = QLabel("")
-        self.lb_penalty_names.setObjectName("dutyNames")
-        self.lb_penalty_names.setWordWrap(True)
-        self.lb_penalty_names.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        pl.addWidget(self.lb_penalty_names)
-        self.penalty_card.hide()
-        body_lay.addWidget(self.penalty_card)
         body_lay.addStretch(1)
 
         self.scroll.setWidget(self.body)
@@ -1185,9 +1156,6 @@ class FloatWindow(QWidget):
                                True, skin.name_spacing * self._scale)
         self.lb_members.setFont(name_font)
         self._dual_names.setFont(name_font)
-        self.lb_penalty_names.setFont(name_font)
-        self.lb_penalty_tag.setFont(self.lb_today_tag.font())
-        self.lb_penalty_dot.setFont(self.lb_dot_today.font())
         self._dual_tag.setFont(self.lb_today_tag.font())
         self._dual_dot.setFont(self.lb_dot_today.font())
         self.lb_last_switch.setFont(ui_font(self._fs(8.6)))
@@ -1199,8 +1167,7 @@ class FloatWindow(QWidget):
             row["label"].setFont(ui_font(self._fs(10.2), True))
             row["names"].setFont(name_font)
         for i, card in enumerate([self.card_today, self._dual_card] +
-                                 [row["widget"] for row in self._area_rows()] +
-                                 [self.penalty_card]):
+                                 [row["widget"] for row in self._area_rows()]):
             card.skin = skin
             card.card_index = i if i < 2 else i - 1
             card.update()
@@ -1401,7 +1368,6 @@ class FloatWindow(QWidget):
         self._last_pair = pair
         self._last_show_members = show_members
         self._update_last_switch()
-        self._sync_penalty_card()
         self._apply_fonts()
         if pair_changed:
             self._animate_switch()
@@ -1412,17 +1378,6 @@ class FloatWindow(QWidget):
         QTimer.singleShot(0, lambda full=full_fit: self._fit_to_content(shrink_only=not full))
         # 布局稳定后再量一次（隐藏的卡片刚显示时 sizeHint 还是 0）
         QTimer.singleShot(30, lambda: self._fit_to_content())
-
-    def _sync_penalty_card(self):
-        names = self.store.penalty_members
-        three = bool(self.store.settings.get("show_penalty_on_float", True))
-        self.penalty_card.setVisible(three and bool(names))
-        if three and names:
-            shown = "、".join(names) if self.store.settings.get("show_members", True) else "已隐藏姓名"
-            self.lb_penalty_names.setText(shown)
-
-    def _edit_penalty(self):
-        self.open_settings.emit()
 
     def _anim_on(self, key: str = "anim_switch") -> bool:
         """动画总开关 + 分项开关；低性能模式下一律关闭"""

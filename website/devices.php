@@ -153,7 +153,7 @@ function manage(int $uid): never {
                     'remind_silent'=>is_string($v) && ($v==='' || preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/D',$v)),
                     'position_locked','click_through','always_on_top','show_date','show_weekday','show_elapsed','show_members',
                     'cleaning_paired','float_switch_locked','web_only_switch','anim_enabled','anim_splash','anim_entrance','anim_switch',
-                    'anim_low_power','remind_native','remind_classisland','remind_skip_weekend','float_resize_locked','show_penalty_on_float'=>is_bool($v),
+                    'anim_low_power','remind_native','remind_classisland','remind_skip_weekend','float_resize_locked'=>is_bool($v),
                     default=>false
                 };
                 if (!$valid) fail('设置格式有误，请检查时间和选项');
@@ -174,6 +174,21 @@ function manage(int $uid): never {
             $index=$in['index']??null;
             if (!is_int($index) || !isset($snap['groups'][$index]) || mb_strlen($value)>1000 || strpbrk($value,'<>')!==false) fail('名单格式不正确');
             $cmd['index']=$index;break;
+        case 'penalty_add':
+            // 远程把被罚同学加入教室或清洁区本轮值日名单
+            if (!in_array($value,['classroom','cleaning'],true)) fail('请选择加入教室还是清洁区');
+            if (!in_array($value,$snap['scope']==='both' ? ['classroom','cleaning'] : [$snap['scope']],true)) fail('该区域当前未显示');
+            $namesIn=$in['names']??null;
+            if (!is_array($namesIn) || !$namesIn || count($namesIn)>60) fail('请选择被罚同学');
+            $namesOut=[];
+            foreach ($namesIn as $nm) {
+                if (!is_string($nm)) fail('被罚同学姓名格式不正确');
+                $nm=trim($nm);
+                if ($nm==='' || mb_strlen($nm)>40 || strpbrk($nm,'<>')!==false) fail('被罚同学姓名格式不正确');
+                if (!in_array($nm,$namesOut,true)) $namesOut[]=$nm;
+            }
+            if (!$namesOut) fail('请选择被罚同学');
+            $cmd['names']=$namesOut;break;
         case 'group_add': case 'group_edit': case 'group_delete': case 'group_up': case 'group_down':
             $pool=text('pool');$idx=$in['index']??null;
             $groups=$snap['roster'][$pool]??null;

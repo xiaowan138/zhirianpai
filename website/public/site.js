@@ -89,7 +89,7 @@ async function pairing(action,data){
   $('quickInstall').hidden=!result.device;
   if(result.device){
     const hash='__INSTALLER_SHA256__';
-    const setup='ClassDuty2-Setup-2.0.5-win-x64.exe';
+    const setup='ClassDuty2-Setup-2.0.6-win-x64.exe';
     if(!/^[a-f0-9]{64}$/i.test(hash)||location.protocol!=='https:'){
       $('copyCmd').disabled=true;$('installCmd').value='请联系站长获取安装包；或下载安装后，在电脑的「设置 → 官网与远程管理」点「生成绑定二维码」扫码绑定。';
     }else{
@@ -175,6 +175,31 @@ function render(d,now){
     add(moves,'strong','换组','row-label');
     for(const key of (snap.scope==='both'?['both','classroom','cleaning']:[snap.scope])){
       button(moves,key==='both'?'两处一起换组':labels[key]+'换组',()=>{if(confirm(`确定为${labels[key]}换组？该区域临时调整将结束。`))return send('advance',key);},'');
+    }
+    const pen=add(card,'div','','row row-actions');
+    add(pen,'strong','被罚加入','row-label');
+    for(const key of (snap.scope==='both'?['classroom','cleaning']:[snap.scope])){
+      button(pen,`加入${labels[key]}本轮`,()=>deviceForm('被罚加入本轮值日',`加入${labels[key]}本轮`,fields=>{
+        add(fields,'p','选择被罚同学（可多选，也可手动填写名单里没有的名字）。加入后会直接出现在'+labels[key]+'当前这一轮的值日名单里，不修改正式小组；该区域换组后自动恢复原名单。','hint');
+        const names=[];
+        const seen=new Set();
+        for(const pool of Object.values(snap.roster||{}))for(const g of pool)for(const n of String(g.members||'').split(/[\s、，,；;\/|｜]+/)){
+          const nm=n.trim();if(!nm||seen.has(nm))continue;seen.add(nm);names.push(nm);
+        }
+        const box=add(fields,'div','','pref-row');
+        for(const nm of names){
+          const row=add(box,'label','','pen-check');const cb=add(row,'input');cb.type='checkbox';cb.value=nm;
+          add(row,'span',nm);
+        }
+        const extraLabel=add(fields,'label','名单里没有的名字（可选，用顿号或换行分隔）','field');
+        const extra=add(extraLabel,'textarea');extra.placeholder='例如：外班借读生';
+        return ()=>{
+          const picked=[...box.querySelectorAll('input:checked')].map(x=>x.value);
+          for(const n of String(extra.value||'').split(/[\s、，,；;\/|｜]+/)){const t=n.trim();if(t&&!picked.includes(t))picked.push(t);}
+          if(!picked.length)return note('请至少选择或填写一位被罚同学');
+          return send('penalty_add',key,{names:picked});
+        };
+      }));
     }
     const scope=add(card,'div','','row row-actions');add(scope,'strong','显示范围','row-label');
     add(scope,'span','当前：'+labels[snap.scope],'row-current');
@@ -328,7 +353,7 @@ function optionsForm(opts,send){
   deviceForm('应用设置','保存到电脑',fields=>{
     const read={};
     const sections=[['换组权限',{web_only_switch:'仅网页换组（禁用本机手动切换并暂停自动换组）'}],
-      ['悬浮窗',{position_locked:'锁定位置',click_through:'鼠标穿透',always_on_top:'置顶',show_members:'成员姓名',show_date:'日期',show_weekday:'星期',show_elapsed:'换组间隔',float_switch_locked:'换组需要方向解锁',float_resize_locked:'锁定放大缩小',show_penalty_on_float:'悬浮窗显示被罚小组'}],
+      ['悬浮窗',{position_locked:'锁定位置',click_through:'鼠标穿透',always_on_top:'置顶',show_members:'成员姓名',show_date:'日期',show_weekday:'星期',show_elapsed:'换组间隔',float_switch_locked:'换组需要方向解锁',float_resize_locked:'锁定放大缩小'}],
       ['排班与外观',{cleaning_paired:'清洁区两组同时值日',cleaning_direction:'共用名单清洁区方向',classroom_layout:'教室显示',skin:'主题',opacity:'不透明度 (%)',float_scale:'姓名大小'}],
       ['提醒',{remind_native:'本机提醒',remind_skip_weekend:'周末不提醒',remind_classisland:'插件提醒',remind_times:'时间，如 07:40,16:20',remind_silent:'静音，如 12:00-13:30'}],
       ['动画',{anim_enabled:'启用动画',anim_splash:'开机动画',anim_switch:'换组淡入',anim_entrance:'入场动画',anim_low_power:'低性能模式'}]];

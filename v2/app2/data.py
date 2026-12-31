@@ -180,7 +180,6 @@ def default_settings() -> Dict[str, Any]:
         "show_cleaning": True,
         "cleaning_paired": False,
         "show_members": True,
-        "show_penalty_on_float": True,  # 悬浮窗显示被罚临时小组
         "show_area_name": False,
         "show_group_name": True,
         "show_elapsed": True,
@@ -259,7 +258,6 @@ def default_state() -> Dict[str, Any]:
         "security": {"enabled": False, "gesture": "", "salt": "", "hash": "",
                      "iterations": PASSWORD_ITERATIONS},
         "history": [],
-        "penalty": [],
     }
 
 
@@ -294,7 +292,6 @@ class Store(QObject):
                     if isinstance(m, str)} for k, entries in pending.items()
                     if k in ("classroom", "cleaning") and isinstance(entries, dict)}
             self.state["web_receipt"] = raw.get("web_receipt", "")
-            self.state["penalty"] = self._norm_penalty(raw.get("penalty"))
         except FileNotFoundError:
             self.state = default_state()
         except Exception as e:
@@ -397,7 +394,6 @@ class Store(QObject):
                     st["settings"][k] = v
         from .theme import get as get_skin
         st["settings"]["skin"] = get_skin(st["settings"]["skin"]).key
-        st["penalty"] = self._norm_penalty(raw.get("penalty"))
         sec = raw.get("security")
         if isinstance(sec, dict):
             st["security"].update({k: sec.get(k, st["security"][k])
@@ -429,7 +425,7 @@ class Store(QObject):
 
     @staticmethod
     def _norm_penalty(raw: Any) -> List[str]:
-        """被罚临时小组：只保存去重后的姓名，不属于任何正式小组。"""
+        """规范化被罚同学姓名（去重、去空白、限长）。"""
         if isinstance(raw, str):
             items = split_members(raw)
         elif isinstance(raw, list):
@@ -932,7 +928,7 @@ class Store(QObject):
 
     # -------------------------------------------------- 导入导出
     EXPORT_KEYS = ("bench", "version", "groups", "q_groups", "areas", "current",
-                   "last_switch", "settings", "history", "penalty")
+                   "last_switch", "settings", "history")
 
     def export_to(self, path: str) -> Tuple[bool, str]:
         payload = {k: copy.deepcopy(self.state[k]) for k in self.EXPORT_KEYS if k in self.state}
@@ -1147,37 +1143,40 @@ class Store(QObject):
         if direction in ("forward", "reverse"):
             self.set_setting("cleaning_direction", direction)
 
-    # -------------------------------------------------- 被罚临时小组
-    @property
-    def penalty_members(self) -> List[str]:
-        return list(self.state.get("penalty") or [])
+    # -------------------------------------------------- 被罚加入本轮值日
+    def add_penalty_to_round(self, kind: str, names: Any) -> List[str]:
+        """把被罚同学追加到指定区域（classroom / cleaning）当前值日的本轮名单。
 
-    def set_penalty(self, names: Any) -> None:
-        self.state["penalty"] = self._norm_penalty(names)
-        self.touch()
-
-    def add_penalty(self, name: str) -> bool:
-        n = clean_name(name)[:40]
-        if not n:
-            return False
-        cur = list(self.state.get("penalty") or [])
-        if n in cur or len(cur) >= 60:
-            return False
-        cur.append(n)
-        self.state["penalty"] = cur
-        self.touch()
-        return True
-
-    def remove_penalty(self, name: str) -> None:
-        cur = [n for n in self.state.get("penalty") or [] if n != name]
-        if cur != (self.state.get("penalty") or []):
-            self.state["penalty"] = cur
+        写入 temporary（本轮临时调整），不修改正式小组；该区域换组后自动恢复。
+        返回真正新增的姓名列表。
+        """
+        if kind not in ("classroom", "cleaning"):
+            raise ValueError("请选择加入教室还是清洁区。")
+        if kind not in self.visible_kinds:
+            raise ValueError("该区域当前未显示，请先在显示范围中开启。")
+        groups = self.duty_at(kind)
+        if not groups:
+            raise ValueError("当前没有值日小组。")
+        incoming = self._norm_penalty(names)
+        if not incoming:
+            raise ValueError("请先选择或填写被罚同学。")
+        added: List[str] = []
+        changes = self.state.setdefault("temporary", {}).setdefault(kind, {})
+        for g in groups:
+            current = split_members(g.get("members", ""))
+            extra = [n for n in incoming if n not in current]
+            if not extra:
+                continue
+            changes[g["id"]] = members_text(current + extra)
+            added.extend(n for n in extra if n not in added)
+        if added:
             self.touch()
+        return added
 
-    def clear_penalty(self) -> None:
-        if self.state.get("penalty"):
-            self.state["penalty"] = []
-            self.touch()
+    def penalty_targets(self) -> Dict[str, List[str]]:
+        """当前本轮里「被罚加入」的名单（仅用于界面提示与撤销，可选）。"""
+        out: Dict[str, List[str]] = {}
+        return out
 
 
 

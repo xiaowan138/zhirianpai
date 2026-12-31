@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "website"
 DIST = ROOT / "v2" / "dist2"
 DEFAULT_KEY = ROOT / "handoff" / "site-update-signing-key.pem"
-DEFAULT_INSTALLER = DIST / "V2.0.5" / "ClassDuty2-Setup-2.0.5-win-x64.exe"
+DEFAULT_INSTALLER = DIST / "V2.0.6" / "ClassDuty2-Setup-2.0.6-win-x64.exe"
 PUBKEY_FILE = WEB / "update_pubkey.php"
 ROOT_FILES = (
     "admin.php", "admin_lib.php", "devices.php", "verify.php", "homepage.json",

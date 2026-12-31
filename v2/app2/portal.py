@@ -65,7 +65,7 @@ def preferences():
     keys = dict.fromkeys(('position_locked','click_through','always_on_top','show_date',
         'show_weekday','show_elapsed','show_members','cleaning_paired','float_switch_locked','web_only_switch',
         'anim_enabled','anim_splash','anim_entrance','anim_switch','anim_low_power',
-        'remind_native','remind_classisland','remind_skip_weekend','float_resize_locked','show_penalty_on_float'), None)
+        'remind_native','remind_classisland','remind_skip_weekend','float_resize_locked'), None)
     keys.update(skin=list(SKINS), cleaning_direction=['forward','reverse'],
                 float_scale=[.75,.9,1.,1.1,1.25,1.5], opacity=[n/100 for n in range(30,101)],
                 classroom_layout=['single','side','stack','current_next','paired'],
@@ -550,6 +550,19 @@ class Portal(QObject):
         elif op == 'advance' and value in ('both', *store.visible_kinds):
             if not store.advance_from_web(value):
                 return False
+        elif op == 'penalty_add':
+            # 远程把被罚同学加入指定区域（classroom / cleaning）的本轮值日名单
+            target = value if value in ('classroom', 'cleaning') else ''
+            names = cmd.get('names')
+            if not target:
+                return False
+            try:
+                added = store.add_penalty_to_round(target, names)
+            except ValueError:
+                return False
+            if not added:
+                return False
+            store.data_reloaded.emit()
         else:
             return False
         store.state['web_receipt'] = cmd['id']
