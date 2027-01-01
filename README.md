@@ -5,7 +5,7 @@
 
 **官方站点：<https://classduty.ohmo.top>**
 
-[![最新版本](https://img.shields.io/badge/version-V2.0.6-0f6cbd)](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.0.6)
+[![最新版本](https://img.shields.io/badge/version-V2.0.7-0f6cbd)](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.0.7)
 [![平台](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-107c41)](https://github.com/xiaowan138/zhirianpai/releases)
 [![许可证](https://img.shields.io/badge/license-MIT-666)](LICENSE)
 
@@ -13,10 +13,10 @@
 
 | 附件 | 用途 |
 | --- | --- |
-| [ClassDuty2-Setup-2.0.6-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.6/ClassDuty2-Setup-2.0.6-win-x64.exe) | 安装或覆盖升级，支持单文件安装包 |
-| [ClassDuty2-Portable-2.0.6-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.6/ClassDuty2-Portable-2.0.6-win-x64.exe) | 免安装单文件版 |
-| [DutyIsland.V2.Plugin.cipx](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.6/DutyIsland.V2.Plugin.cipx) | 可选的 ClassIsland 提醒插件（1.1.0） |
-| [SHA256SUMS.txt](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.6/SHA256SUMS.txt) | 上述文件校验值 |
+| [ClassDuty2-Setup-2.0.7-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.7/ClassDuty2-Setup-2.0.7-win-x64.exe) | 安装或覆盖升级，支持单文件安装包 |
+| [ClassDuty2-Portable-2.0.7-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.7/ClassDuty2-Portable-2.0.7-win-x64.exe) | 免安装单文件版 |
+| [DutyIsland.V2.Plugin.cipx](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.7/DutyIsland.V2.Plugin.cipx) | 可选的 ClassIsland 提醒插件（1.1.0） |
+| [SHA256SUMS.txt](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.7/SHA256SUMS.txt) | 上述文件校验值 |
 
 历史版本见 [Releases](https://github.com/xiaowan138/zhirianpai/releases)。V2 数据保存在 `%APPDATA%\ClassDuty2`，升级前建议在「设置 → 数据」导出一份备份。
 
@@ -31,9 +31,9 @@
 - **小组管理**：增删改、上下调整顺序、拖拽分组板，支持同名同学独立处理。
 - **快速导入小组**：批量分组可从剪贴板粘贴、按每组人数或按固定组数平均分组，自动清理学号/序号/表头并预览人数；小组管理提供「一键粘贴名单」。
 - **临时调整**：本轮临时换人 / 增减成员，换组后自动恢复原名单；可**复制今日值日名单**发到班级群。
-- **被罚加入本轮值日**：可多选或手填被罚同学，再选择「加入教室本轮」和/或「加入清洁区本轮」；被罚同学直接出现在对应区域当前的值日名单里，不新增小组、不改正式名单，该区域换组后自动恢复。官网设备卡片也可远程「被罚加入本轮」。
+- **被罚同学两个去处**：可加入教室/清洁区**本轮值日名单**（临时调整，不新增小组、不改正式名单、换组后自动恢复），也可**新建独立的「被罚小组」**（可自定义组名，单独显示在悬浮窗与管理页，不参与正式轮换，可随时修改或清空）。官网设备卡片可远程「加入本轮」「新建被罚小组」、修改/删除被罚小组。
 - **自动换组**（默认关闭）：设置每天时间、仅周一至周五、不自动换组的日期（`YYYY-MM-DD`，适合节假日/调休）；只在本程序运行时生效，错过不补换，每天最多一次。
-- **更换记录**：最近换组与「距上次换组」时长。
+- **更换记录**：最近换组与「距上次换组」时长；新增「撤销上一次换组」，可一键恢复到换组前的小组（只改当前值日，不改正式名单）。
 - **本机定时提醒**：多个提醒时间、静音时段、周末跳过；可配合 ClassIsland 值日提醒插件使用。
 - **小值助手（AI，默认关闭）**：支持在线 OpenAI 兼容 API 和本机 Ollama；可选极验/必应联网搜索（需先开启），可配置本地模型下载。
 - **ClassIsland 提醒插件**：独立的 `DutyIsland.V2.Plugin.cipx`，在 ClassIsland 2.0.4+ 稳定版中导入使用。
@@ -55,8 +55,8 @@
 - **统一官网**：<https://classduty.ohmo.top> 由官方部署，所有学校共用一个网站；老师在官网注册账号、绑定自己的教室电脑即可。
 - **扫码 / 自动匹配绑定**：桌面端「设置 → 系统 → 官网与远程管理」点「生成绑定二维码」，显示二维码和绑定链接；手机扫码或在已登录的官网确认后，电脑自动拿到设备凭证并连接，无需手动输入配对码。
 - **安装自动匹配**：官网新建设备生成的安装命令自动带上一次性绑定码（`--autobind`），安装后桌面端自动完成绑定；旧版配对码入口保留为备用。
-- **设备控制台**：查看设备在线状态、当前值日、临时调整与正式名单；远程「临时换人」、恢复名单、换组（两处一起 / 只换教室 / 只换清洁区）、设置显示范围。
-- **远程设置**：悬浮窗位置锁定、置顶、鼠标穿透、显示成员、日期/星期/换组间隔、成员姓名大小、清洁区方向、双组显示、主题、不透明度、圆角、缩放锁定、提醒、动画等；设备卡片还支持「被罚加入本轮」（选择同学后远程加到教室或清洁区本轮值日）。
+- **设备控制台**：查看设备在线状态、当前值日、临时调整、被罚小组与正式名单；远程「临时换人」、恢复名单、换组（两处一起 / 只换教室 / 只换清洁区）、**直接选教室组/清洁区组**、设置显示范围；设备离线或等待确认时有明确提示。
+- **远程设置**：悬浮窗位置锁定、置顶、鼠标穿透、显示成员、日期/星期/换组间隔、成员姓名大小、清洁区方向、双组显示、主题、不透明度、圆角、缩放锁定、提醒、动画等；设备卡片还支持被罚同学的远程处理：「加入教室本轮」「加入清洁区本轮」「新建被罚小组」，以及修改/删除已有被罚小组（被罚选择器支持搜索姓名与手填）。
 - **正式名单远程管理**：新增/编辑/删除小组、组内调人（`member_move`）、上下移动小组。
 - **仅网页换组**：开启后本机按钮、下拉选组、悬浮窗/托盘与自动换组暂停，只能从网页控制台换组（需桌面端 V2.0.4+ 支持该选项）。
 - **设备策略**：沿用本机设置 / 禁止打开管理界面 / 需要网页指定的管理密码。
@@ -72,15 +72,18 @@
 - **更新器**：GitHub Releases 官方校验值 + 多条镜像测速排序，失败/过慢自动换线；支持自动下载并重启安装。
 - **构建透明**：源码、测试脚本、打包脚本全部在仓库中；MIT 许可证。
 
-## V2.0.6 更新亮点
+## V2.0.7 更新亮点
 
-- 恢复旧版「雾面玻璃」悬浮窗（默认为 `glass`），原方案 A 浅色外观保留为「云白管理台」；
-- 被罚同学改为直接加入教室或清洁区本轮值日名单（不再单独显示被罚小组），支持官网远程「被罚加入本轮」；
-- 新增悬浮窗圆角大小、锁定缩放、快速导入小组；
-- 修复触屏滑动（拖拽分组板/管理页子控件）、快捷面板惯性过快、悬浮窗三点菜单偶发点不动；
-- 清洁区倒序只改视觉显示顺序；
-- 官网：官方统一站点、扫码/自动匹配绑定、注册后可视化新手引导；
-- 详细说明见 [v2/README.md](v2/README.md) 与 [V2.0.6 Release](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.0.6)。
+- **被罚小组**：被罚同学既可加入教室/清洁区本轮值日名单，也可新建独立的「被罚小组」单独显示（不参与正式轮换、不改正式小组，可自定义组名、随时修改或清空）；官网远程同步支持新建、修改、删除被罚小组；
+- **官网直接选组**：设备卡片新增「直接选教室组/清洁区组」，从正式名单里直接切换当前值日组，不必逐次换组；
+- **撤销上一次换组**：更换记录页一键恢复到换组前的小组；
+- 复制今日值日名单会带上被罚小组；被罚选择器补齐样式与搜索；设备离线/等待确认有明确提示；
+- 详细说明见 [v2/README.md](v2/README.md) 与 [V2.0.7 Release](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.0.7)。
+
+### 更早版本
+
+- V2.0.6：被罚同学加入本轮值日；官网远程「被罚加入本轮」。
+- V2.0.5：恢复「雾面玻璃」默认主题、悬浮窗圆角/锁定缩放、快速导入、触屏与三点菜单修复；官网官方统一站点、扫码绑定、新手引导。
 
 ## 截图
 

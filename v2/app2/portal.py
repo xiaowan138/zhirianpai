@@ -112,12 +112,29 @@ def snapshot(store, policy):
     roster = {pool: [{key: g[key] for key in ('id','name','members')} for g in store.groups_for(pool)]
               for pool in pools}
     state = dict(groups=groups, scope=store.display_scope, policy=policy, roster=roster)
+    pg = store.penalty_group
+    state['penalty_group'] = (dict(name=pg['name'][:100], members=pg['members'][:1000]) if pg else None)
     state['options'] = {key:store.settings[key] for key in preferences() if key in store.settings}
     state['options']['classroom_layout'] = (store.settings['dual_mode']
         if store.settings['layout']=='dual' else 'single')
     state['rev'] = hashlib.sha256(json.dumps([state, store.state.get('web_receipt', ''),
                                               store.state.get('last_switch')]).encode()).hexdigest()
     return state
+
+
+def _penalty_present(store, target, names):
+    """判断被罚同学是否已经都在目标名单里（用于远程命令的幂等确认）。"""
+    try:
+        if target == 'group':
+            have = set(store.penalty_group_members())
+        else:
+            have = set()
+            for g in store.duty_at(target):
+                have.update(split_members(g.get('members', '')))
+        want = store._norm_penalty(names)
+        return bool(want) and all(n in have for n in want)
+    except Exception:
+        return False
 
 
 def change_roster(store, cmd, snap):
@@ -550,17 +567,37 @@ class Portal(QObject):
         elif op == 'advance' and value in ('both', *store.visible_kinds):
             if not store.advance_from_web(value):
                 return False
+        elif op == 'select' and value in store.visible_kinds:
+            gid = cmd.get('gid')
+            if not isinstance(gid, str) or not store.select_from_web(value, gid):
+                return False
+            store.data_reloaded.emit()
         elif op == 'penalty_add':
-            # 远程把被罚同学加入指定区域（classroom / cleaning）的本轮值日名单
-            target = value if value in ('classroom', 'cleaning') else ''
+            # 远程把被罚同学加入教室/清洁区本轮值日名单，或加入独立的被罚小组
+            target = value if value in ('classroom', 'cleaning', 'group') else ''
             names = cmd.get('names')
             if not target:
                 return False
             try:
-                added = store.add_penalty_to_round(target, names)
+                _, added = store.add_penalty(target, names)
+                if target == 'group' and cmd.get('name'):
+                    store.set_penalty_group_name(str(cmd['name']))
             except ValueError:
                 return False
-            if not added:
+            # 名单里已经包含这些同学时也视为成功（幂等），避免端点确认被误判为“未应用”
+            if not added and not _penalty_present(store, target, names):
+                return False
+            store.data_reloaded.emit()
+        elif op == 'penalty_set':
+            # 整体设置/清空独立的被罚小组名单
+            names = cmd.get('names')
+            try:
+                if not isinstance(names, list):
+                    raise ValueError('bad names')
+                store.set_penalty_group(names)
+                if cmd.get('name'):
+                    store.set_penalty_group_name(str(cmd['name']))
+            except ValueError:
                 return False
             store.data_reloaded.emit()
         else:

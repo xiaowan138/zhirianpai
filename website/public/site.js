@@ -89,7 +89,7 @@ async function pairing(action,data){
   $('quickInstall').hidden=!result.device;
   if(result.device){
     const hash='__INSTALLER_SHA256__';
-    const setup='ClassDuty2-Setup-2.0.6-win-x64.exe';
+    const setup='ClassDuty2-Setup-2.0.7-win-x64.exe';
     if(!/^[a-f0-9]{64}$/i.test(hash)||location.protocol!=='https:'){
       $('copyCmd').disabled=true;$('installCmd').value='请联系站长获取安装包；或下载安装后，在电脑的「设置 → 官网与远程管理」点「生成绑定二维码」扫码绑定。';
     }else{
@@ -159,6 +159,10 @@ function render(d,now){
     add(meta,'span',`设置权限　${labels[snap.policy]}`,'chip');
     if(snap.options&&snap.options.web_only_switch===true)add(meta,'span','换组权限　仅网页','chip');
     if(snap.options&&!('web_only_switch' in snap.options))add(meta,'span','仅网页换组　需更新桌面端','chip');
+    if(!online||d.waiting){
+      const warn=add(card,'p',online?'正在等待电脑确认上一条操作，确认后才能继续操作。':'电脑当前离线，以下操作暂时不可用；等设备重新上线并同步后再试。','device-offline');
+      warn.setAttribute('role','status');
+    }
     const groups=add(card,'div','','device-groups');
     snap.groups.forEach((g,index)=>{
       const line=add(groups,'div','','group-row');
@@ -176,30 +180,70 @@ function render(d,now){
     for(const key of (snap.scope==='both'?['both','classroom','cleaning']:[snap.scope])){
       button(moves,key==='both'?'两处一起换组':labels[key]+'换组',()=>{if(confirm(`确定为${labels[key]}换组？该区域临时调整将结束。`))return send('advance',key);},'');
     }
-    const pen=add(card,'div','','row row-actions');
-    add(pen,'strong','被罚加入','row-label');
     for(const key of (snap.scope==='both'?['classroom','cleaning']:[snap.scope])){
-      button(pen,`加入${labels[key]}本轮`,()=>deviceForm('被罚加入本轮值日',`加入${labels[key]}本轮`,fields=>{
-        add(fields,'p','选择被罚同学（可多选，也可手动填写名单里没有的名字）。加入后会直接出现在'+labels[key]+'当前这一轮的值日名单里，不修改正式小组；该区域换组后自动恢复原名单。','hint');
+      const picked=snap.groups.find(g=>g.kind===key);
+      button(moves,`直接选${labels[key]}组`,()=>deviceForm('直接选择'+labels[key]+'值日组','切换到所选小组',fields=>{
+        add(fields,'p','从正式名单里直接选中一组作为当前值日。会结束该区域本轮的临时调整，并记入更换记录。','hint');
+        const pool=snap.roster&&snap.roster[key]?snap.roster[key]:(snap.roster?snap.roster.shared:null);
+        const sel=add(add(fields,'label','选择'+labels[key]+'小组','field'),'select');
+        (pool||[]).forEach(g=>{const op=add(sel,'option',`${g.name}　${g.members||'暂无成员'}`);op.value=g.id;});
+        if(picked)sel.value=picked.id;
+        return ()=>{if(!sel.value)return note('请选择小组');return send('select','',{gid:sel.value});};
+      }));
+    }
+    function penaltyPicker(key,label){
+      return ()=>deviceForm('被罚加入'+label,`加入${label}`,fields=>{
+        add(fields,'p','选择被罚同学（可多选，也可手动填写名单里没有的名字）。'+
+          (key==='group'
+            ?'会新建或追加到独立的「被罚小组」，单独显示在悬浮窗和管理页，不进入教室/清洁区本轮名单，也不修改正式小组。'
+            :'加入后会直接出现在'+label+'当前这一轮的值日名单里，不修改正式小组；该区域换组后自动恢复原名单。'),'hint');
+        if(key==='group'){
+          const nameLabel=add(fields,'label','被罚小组名称','field');
+          const nameInput=add(nameLabel,'input');nameInput.placeholder='被罚小组';nameInput.maxLength=30;
+          nameInput.value=(snap.penalty_group&&snap.penalty_group.name)||'被罚小组';
+          fields.dataset.pgName='1';
+        }
         const names=[];
         const seen=new Set();
         for(const pool of Object.values(snap.roster||{}))for(const g of pool)for(const n of String(g.members||'').split(/[\s、，,；;\/|｜]+/)){
           const nm=n.trim();if(!nm||seen.has(nm))continue;seen.add(nm);names.push(nm);
         }
         const box=add(fields,'div','','pref-row');
+        const search=add(fields,'input');search.type='search';search.placeholder='搜索姓名…';
+        const rows=[];
         for(const nm of names){
           const row=add(box,'label','','pen-check');const cb=add(row,'input');cb.type='checkbox';cb.value=nm;
-          add(row,'span',nm);
+          add(row,'span',nm);rows.push(row);
         }
+        search.oninput=()=>{const q=search.value.trim().toLowerCase();for(const row of rows)row.hidden=!!q&&!row.textContent.toLowerCase().includes(q);};
         const extraLabel=add(fields,'label','名单里没有的名字（可选，用顿号或换行分隔）','field');
-        const extra=add(extraLabel,'textarea');extra.placeholder='例如：外班借读生';
+        const extra=add(extraLabel,'textarea');extra.rows=2;extra.placeholder='例如：外班借读生';
         return ()=>{
           const picked=[...box.querySelectorAll('input:checked')].map(x=>x.value);
           for(const n of String(extra.value||'').split(/[\s、，,；;\/|｜]+/)){const t=n.trim();if(t&&!picked.includes(t))picked.push(t);}
           if(!picked.length)return note('请至少选择或填写一位被罚同学');
-          return send('penalty_add',key,{names:picked});
+          const more={};
+          if(key==='group'){const nameInput=fields.querySelector('input[placeholder="被罚小组"]');if(nameInput)more.name=(nameInput.value.trim()||'被罚小组');}
+          return send('penalty_add',key,{names:picked,...more});
         };
-      }));
+      });
+    }
+    const pen=add(card,'div','','row row-actions');
+    add(pen,'strong','被罚加入','row-label');
+    for(const key of (snap.scope==='both'?['classroom','cleaning']:[snap.scope])){
+      button(pen,`加入${labels[key]}本轮`,penaltyPicker(key,`${labels[key]}本轮`));
+    }
+    button(pen,'新建被罚小组',penaltyPicker('group','被罚小组'));
+    if(snap.penalty_group){
+      const pg=snap.penalty_group;
+      const block=add(card,'details','','device-set');block.open=true;
+      add(block,'summary',`被罚小组 · ${(pg.members||'').split(/[\s、，,；;\/|｜]+/).filter(Boolean).length} 人`);
+      const body=add(block,'div','','device-set-body');
+      const info=add(body,'div','','') ; add(info,'strong',pg.name||'被罚小组');
+      add(body,'span',pg.members||'暂无成员','group-members');
+      const ops=add(body,'div','','group-ops');
+      button(ops,'修改名单',()=>inlineEditor(body,'修改被罚小组名单','用顿号或换行分隔姓名；清空后提交可删除被罚小组。不会影响正式小组。',pg.members,value=>send('penalty_set','',{names:(value||'').split(/[\s、，,；;\/|｜]+/).map(x=>x.trim()).filter(Boolean)})));
+      button(ops,'删除被罚小组',()=>{if(confirm('确定删除被罚小组？'))return send('penalty_set','',{names:[]});},'outline remove');
     }
     const scope=add(card,'div','','row row-actions');add(scope,'strong','显示范围','row-label');
     add(scope,'span','当前：'+labels[snap.scope],'row-current');

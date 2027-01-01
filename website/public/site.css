@@ -442,6 +442,7 @@ html:not([data-theme=dark]) .ico-moon{display:none}
 .device-status.is-idle{color:var(--text-2)}
 .device-result{flex-basis:100%;margin:0;font-size:12px;line-height:1.55;color:var(--text-3)}
 .device-meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:11px}
+.device-offline{margin:0 0 10px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--warn-soft);color:var(--warn);font-size:12.5px;line-height:1.6}
 .chip{display:inline-flex;align-items:center;padding:3px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);color:var(--text-2);font-size:11.5px;line-height:1.5}
 .device-groups{display:grid;gap:8px;margin-bottom:11px}
 .group-row{
@@ -630,6 +631,22 @@ html[data-theme=dark] #notice{background:#f2f2f2;color:#1f1f1f}
 /* 设备设置与远程选项（deviceForm / deviceFields 由 JS 动态生成） ---------- */
 #deviceFields h3{margin:20px 0 6px;font-size:13px;font-weight:650;letter-spacing:.02em;color:var(--accent)}
 #deviceFields h3:first-child{margin-top:0}
+.pen-check{
+  display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 8px;border-radius:6px;
+  font-size:13.5px;font-weight:500;line-height:1.5;color:var(--text);cursor:pointer;
+}
+.pen-check:hover{background:var(--surface-2)}
+.pen-check input[type=checkbox]{width:18px;height:18px;max-width:none;margin:0;padding:0;flex:none;accent-color:var(--accent);appearance:auto}
+.device-set{margin:8px 0 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
+.device-set>summary{
+  display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;cursor:pointer;
+  font-size:13px;font-weight:600;color:var(--text);list-style:none;
+}
+.device-set>summary::-webkit-details-marker{display:none}
+.device-set>summary::after{content:'展开 ▾';margin-left:auto;font-size:11.5px;font-weight:500;color:var(--text-3)}
+.device-set[open]>summary::after{content:'收起 ▴'}
+.device-set-body{padding:0 12px 12px;display:grid;gap:8px}
+.device-set-body .hint{margin:0}
 .pref-row{
   display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;
   border-bottom:1px solid var(--border);font-size:13px;font-weight:500;line-height:1.5;color:var(--text);

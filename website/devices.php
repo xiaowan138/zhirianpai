@@ -170,14 +170,25 @@ function manage(int $uid): never {
             $cmd['pool']=$pool;break;
         case 'advance': case 'scope':
             if (!in_array($value,['classroom','cleaning','both'],true)) fail('请选择范围');break;
+        case 'select':
+            // 远程直接选中某个正式小组（仅限当前显示范围；gid 必须是该区域正式名单里的小组）
+            if (!in_array($value,['classroom','cleaning'],true)) fail('请选择范围');
+            if (!in_array($value,$snap['scope']==='both' ? ['classroom','cleaning'] : [$snap['scope']],true)) fail('该区域当前未显示');
+            $gid=trim(text('gid',40));
+            $roster=$snap['roster']??[];
+            $poolList=isset($roster[$value]) ? [$value] : (isset($roster['shared']) ? ['shared'] : []);
+            $validGids=[];
+            foreach($poolList as $rp) foreach($roster[$rp] as $gg) if(isset($gg['id'])) $validGids[]=$gg['id'];
+            if ($gid==='' || !in_array($gid,$validGids,true)) fail('小组已变化，请刷新');
+            $cmd['gid']=$gid;break;
         case 'temporary': case 'restore':
             $index=$in['index']??null;
             if (!is_int($index) || !isset($snap['groups'][$index]) || mb_strlen($value)>1000 || strpbrk($value,'<>')!==false) fail('名单格式不正确');
             $cmd['index']=$index;break;
         case 'penalty_add':
-            // 远程把被罚同学加入教室或清洁区本轮值日名单
-            if (!in_array($value,['classroom','cleaning'],true)) fail('请选择加入教室还是清洁区');
-            if (!in_array($value,$snap['scope']==='both' ? ['classroom','cleaning'] : [$snap['scope']],true)) fail('该区域当前未显示');
+            // 远程把被罚同学加入教室或清洁区本轮值日名单，或加入独立的被罚小组
+            if (!in_array($value,['classroom','cleaning','group'],true)) fail('请选择加入教室、清洁区或新建被罚小组');
+            if ($value!=='group' && !in_array($value,$snap['scope']==='both' ? ['classroom','cleaning'] : [$snap['scope']],true)) fail('该区域当前未显示');
             $namesIn=$in['names']??null;
             if (!is_array($namesIn) || !$namesIn || count($namesIn)>60) fail('请选择被罚同学');
             $namesOut=[];
@@ -188,7 +199,32 @@ function manage(int $uid): never {
                 if (!in_array($nm,$namesOut,true)) $namesOut[]=$nm;
             }
             if (!$namesOut) fail('请选择被罚同学');
-            $cmd['names']=$namesOut;break;
+            $cmd['names']=$namesOut;
+            $pgName=trim(text('name',80));
+            if ($pgName!=='') {
+                if (mb_strlen($pgName)>30 || strpbrk($pgName,'<>')!==false) fail('被罚小组名称格式不正确');
+                $cmd['name']=$pgName;
+            }
+            break;
+        case 'penalty_set':
+            // 修改/删除独立的被罚小组名单（空数组 = 删除被罚小组）
+            $namesIn=$in['names']??null;
+            if (!is_array($namesIn) || count($namesIn)>60) fail('被罚小组名单格式不正确');
+            $namesOut=[];
+            foreach ($namesIn as $nm) {
+                if (!is_string($nm)) fail('被罚同学姓名格式不正确');
+                $nm=trim($nm);
+                if ($nm==='') continue;
+                if (mb_strlen($nm)>40 || strpbrk($nm,'<>')!==false) fail('被罚同学姓名格式不正确');
+                if (!in_array($nm,$namesOut,true)) $namesOut[]=$nm;
+            }
+            $cmd['names']=$namesOut;
+            $pgName=trim(text('name',80));
+            if ($pgName!=='') {
+                if (mb_strlen($pgName)>30 || strpbrk($pgName,'<>')!==false) fail('被罚小组名称格式不正确');
+                $cmd['name']=$pgName;
+            }
+            break;
         case 'group_add': case 'group_edit': case 'group_delete': case 'group_up': case 'group_down':
             $pool=text('pool');$idx=$in['index']??null;
             $groups=$snap['roster'][$pool]??null;
