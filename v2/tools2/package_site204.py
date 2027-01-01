@@ -12,8 +12,8 @@ archive = dist / 'ClassDuty-Web-2.0.7.zip'
 files = ('部署教程.md', 'config.example.php', 'devices.php', 'verify.php',
          'schema.sql', 'upgrade-204.sql', 'upgrade-205.sql', 'homepage.json', 'admin_lib.php',
          'site_release.php', 'update_pubkey.php', 'public/index.html',
-         'public/site.css', 'public/school.svg', 'public/api.php', 'public/install.php', 'public/admin.php',
-         'public/admin.html', 'public/admin.css', 'public/admin.js')
+         'public/site-2052.css', 'public/school.svg', 'public/api.php', 'public/install.php', 'public/admin.php',
+         'public/admin.html', 'public/admin-2052.css', 'public/admin-2052.js')
 
 
 def digest(p):
@@ -23,13 +23,13 @@ def digest(p):
 
 def package():
     js, changes = re.subn(r"const hash='(?:[a-f0-9]{64}|__INSTALLER_SHA256__)';", f"const hash='{digest(setup)}';",
-                          (web/'public/site.js').read_text(encoding='utf8'))
+                          (web/'public/site-2052.js').read_text(encoding='utf8'))
     if changes != 1:
-        raise ValueError('Expected exactly one installer hash in site.js')
+        raise ValueError('Expected exactly one installer hash in site-2052.js')
     with ZipFile(archive, 'w', ZIP_DEFLATED, compresslevel=1) as out:
         for name in files:
             out.write(web / name, name)
-        out.writestr('public/site.js', js)
+        out.writestr('public/site-2052.js', js)
         out.write(setup, 'public/' + setup.name)
     with ZipFile(archive) as check:
         assert check.testzip() is None

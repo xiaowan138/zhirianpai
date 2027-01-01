@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
 
     # 网站校验与选项标签已包含新键（PHP/JS 静态一致性）
     devices_php = (ROOT / "website" / "devices.php").read_text(encoding="utf-8")
-    site_js = (ROOT / "website" / "public" / "site.js").read_text(encoding="utf-8")
+    site_js = (ROOT / "website" / "public" / "site-2052.js").read_text(encoding="utf-8")
     assert "web_only_switch" in devices_php
     assert "web_only_switch" in site_js and "仅网页换组" in site_js
 

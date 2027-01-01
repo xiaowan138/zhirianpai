@@ -274,7 +274,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     # ---- 7. 官网扫码绑定接口设计（静态一致性） ----
     devices = (ROOT / "website" / "devices.php").read_text(encoding="utf-8")
     api = (ROOT / "website" / "public" / "api.php").read_text(encoding="utf-8")
-    js = (ROOT / "website" / "public" / "site.js").read_text(encoding="utf-8")
+    js = (ROOT / "website" / "public" / "site-2052.js").read_text(encoding="utf-8")
     html = (ROOT / "website" / "public" / "index.html").read_text(encoding="utf-8")
     schema = (ROOT / "website" / "schema.sql").read_text(encoding="utf-8")
     assert "CREATE TABLE connects" in schema and (ROOT / "website" / "upgrade-205.sql").is_file()
@@ -382,6 +382,6 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "新建被罚小组" in js and "直接选" in js and "penalty_set" in js
     assert "case 'select':" in devices and "case 'penalty_set':" in devices
     assert "case 'penalty_add':" in devices and "'group'" in devices
-    assert "V2.0.7 更新" in html and "2.0.5.2" in html
+    assert "V2.0.7 更新" in html and "site-2052.js" in html
 
 print("V2.0.5 new features and fixes checks passed")
