@@ -259,7 +259,7 @@ def default_state() -> Dict[str, Any]:
                      "iterations": PASSWORD_ITERATIONS},
         "history": [],
         "penalty_group": {"name": "被罚小组", "members": ""},
-        "penalty_duty": [],
+        "penalty_duty": "",
     }
 
 
@@ -296,9 +296,11 @@ class Store(QObject):
             self.state["web_receipt"] = raw.get("web_receipt", "")
             self.state["penalty_group"] = self._norm_penalty_group(raw.get("penalty_group"))
             duty = raw.get("penalty_duty")
+            if isinstance(duty, list):
+                # V2.0.8 及更早把接管区域存成列表；现在同一时间只允许一个区域。
+                duty = next((k for k in ("classroom", "cleaning") if k in duty), "")
             self.state["penalty_duty"] = (
-                [k for k in ("classroom", "cleaning") if k in duty]
-                if isinstance(duty, list) and self.penalty_group else [])
+                duty if duty in ("classroom", "cleaning") and self.penalty_group else "")
         except FileNotFoundError:
             self.state = default_state()
         except Exception as e:
@@ -1296,7 +1298,7 @@ class Store(QObject):
         if changed:
             pg["members"] = members_text(cleaned)
         if not cleaned and self.state.get("penalty_duty"):
-            self.state["penalty_duty"] = []
+            self.state["penalty_duty"] = ""
             changed = True
         if changed:
             self.touch()
@@ -1309,55 +1311,84 @@ class Store(QObject):
             pg["members"] = ""
             changed = True
         if self.state.get("penalty_duty"):
-            self.state["penalty_duty"] = []
+            self.state["penalty_duty"] = ""
             changed = True
         if changed:
             self.touch()
 
-    # -------------------------------------------------- 被罚值日：让被罚小组接管教室/清洁区值日
-    def penalty_duty_kinds(self) -> List[str]:
-        """当前正被「被罚小组」接管的区域（仅返回正在显示且被罚小组存在的）。"""
+    # -------------------------------------------------- 被罚值日：被罚小组直接成为教室/清洁区当前值日
+    def penalty_duty_kind(self) -> str:
+        """当前被「被罚小组」接管的区域：classroom / cleaning / ""（同一时间只有一个）。"""
         if not self.penalty_group:
-            return []
-        duty = self.state.get("penalty_duty") or []
-        return [k for k in ("classroom", "cleaning") if k in duty and k in self.visible_kinds]
+            return ""
+        kind = self.state.get("penalty_duty") or ""
+        return kind if kind in ("classroom", "cleaning") and kind in self.visible_kinds else ""
+
+    def penalty_duty_kinds(self) -> List[str]:
+        """兼容旧调用：返回被罚值日接管的区域列表（0 或 1 项）。"""
+        kind = self.penalty_duty_kind()
+        return [kind] if kind else []
 
     def penalty_duty_active(self, kind: str) -> bool:
-        return kind in ("classroom", "cleaning") and kind in self.penalty_duty_kinds()
+        return kind in ("classroom", "cleaning") and self.penalty_duty_kind() == kind
 
     def _drop_penalty_duty(self, kind: str = "") -> None:
-        duty = [k for k in (self.state.get("penalty_duty") or []) if k in ("classroom", "cleaning")]
-        new = [k for k in duty if k != kind] if kind else []
-        if new != duty:
-            self.state["penalty_duty"] = new
+        """取消被罚值日；kind 为空或等于当前接管区域时清空，否则保持不变。"""
+        current = self.state.get("penalty_duty") or ""
+        if not current:
+            return
+        if not kind or current == kind:
+            self.state["penalty_duty"] = ""
 
     def apply_penalty_group_to(self, kind: str) -> bool:
-        """一键切换：让「被罚小组」接管指定区域（classroom / cleaning）的当前值日。
+        """一键切换：让「被罚小组」成为指定区域（classroom / cleaning）的当前值日。
 
-        接管后悬浮窗、管理窗口与官网里，教室值日 / 清洁区显示的成员就是被罚小组的
-        成员；不修改正式小组，也不算一轮新的换组。该区域下一次换组、直接选组、
-        恢复本轮原名单或取消接管后，自动回到正常值日小组。返回是否发生了切换。
+        同一时间只接管一个区域——从教室切到清洁区时，教室自动回到正常值日小组。
+        接管后被罚小组不再单独显示（它就是这个区域的当前值日），悬浮窗与管理页的
+        标题仍是「教室值日 / 清洁区值日」。下一次换组、直接选组、恢复本轮原名单或
+        取消接管后，自动回到正常值日小组。返回是否发生了切换。
         """
         if kind not in ("classroom", "cleaning"):
             raise ValueError("请选择教室或清洁区。")
         if kind not in self.visible_kinds:
             raise ValueError("该区域当前未显示，请先在显示范围中开启。")
         if not self.penalty_group:
-            raise ValueError("请先创建被罚小组。")
-        duty = [k for k in (self.state.get("penalty_duty") or []) if k in ("classroom", "cleaning")]
-        if kind in duty:
+            raise ValueError("请先选择被罚同学。")
+        if self.state.get("penalty_duty") == kind:
             return True  # 已经由被罚小组接管：幂等成功，不重复写
-        duty.append(kind)
-        self.state["penalty_duty"] = duty
+        self.state["penalty_duty"] = kind
         self.state.get("temporary", {}).pop(kind, None)
         self.touch()
         return True
 
-    def revert_penalty_duty(self, kind: str) -> bool:
-        """取消指定区域的「被罚值日」，回到正常值日小组。"""
-        if kind not in (self.state.get("penalty_duty") or []):
+    def set_penalty_duty(self, kind: str, names: Any, name: Optional[str] = None) -> List[str]:
+        """选好被罚同学后直接切换为该区域当前值日（无需先「新建被罚小组」）。
+
+        会用本次选择的同学整体替换被罚名单（空名单拒绝），然后让这个名单成为
+        classroom / cleaning 的当前值日；被罚小组不再单独显示。返回规范化后的姓名。
+        """
+        if kind not in ("classroom", "cleaning"):
+            raise ValueError("请选择教室还是清洁区值日。")
+        if kind not in self.visible_kinds:
+            raise ValueError("该区域当前未显示，请先在显示范围中开启。")
+        cleaned = [n for n in self._norm_penalty(names) if "<" not in n and ">" not in n]
+        if not cleaned:
+            raise ValueError("请先选择或填写被罚同学。")
+        pg = self.state.setdefault("penalty_group", {"name": "被罚小组", "members": ""})
+        if name:
+            pg["name"] = clean_name(str(name))[:30].strip() or "被罚小组"
+        pg["members"] = members_text(cleaned)
+        self.state["penalty_duty"] = kind
+        self.state.get("temporary", {}).pop(kind, None)
+        self.touch()
+        return cleaned
+
+    def revert_penalty_duty(self, kind: str = "") -> bool:
+        """取消被罚值日，回到正常值日小组（被罚名单仍保留，可在需要时再次切换）。"""
+        current = self.state.get("penalty_duty") or ""
+        if not current or (kind and current != kind):
             return False
-        self._drop_penalty_duty(kind)
+        self.state["penalty_duty"] = ""
         self.touch()
         return True
 

@@ -1411,8 +1411,11 @@ class FloatWindow(QWidget):
                 row["names"].setText(self._names_of(group))
 
         pg = self.store.penalty_group
-        self.penalty_card.setVisible(bool(pg))
-        if pg:
+        # 被罚小组同一时间只显示一处：被切为教室/清洁区值日时，它已经显示在该区域卡片里，
+        # 不再另外显示独立的被罚小组卡片。
+        show_penalty_card = bool(pg) and not self.store.penalty_duty_kind()
+        self.penalty_card.setVisible(show_penalty_card)
+        if show_penalty_card:
             self.lb_penalty_tag.setText(pg.get("name") or "被罚小组")
             self.lb_penalty_names.setText(
                 ("、".join(split_members(pg.get("members", ""))) or "未填写姓名")

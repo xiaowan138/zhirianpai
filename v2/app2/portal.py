@@ -115,6 +115,7 @@ def snapshot(store, policy):
     state = dict(groups=groups, scope=store.display_scope, policy=policy, roster=roster)
     pg = store.penalty_group
     state['penalty_group'] = (dict(name=pg['name'][:100], members=pg['members'][:1000]) if pg else None)
+    state['penalty_duty'] = store.penalty_duty_kind()
     state['options'] = {key:store.settings[key] for key in preferences() if key in store.settings}
     state['options']['classroom_layout'] = (store.settings['dual_mode']
         if store.settings['layout']=='dual' else 'single')
@@ -574,12 +575,25 @@ class Portal(QObject):
                 return False
             store.data_reloaded.emit()
         elif op == 'penalty_duty':
-            # 远程：让被罚小组接管指定区域（classroom / cleaning）的当前值日
+            # 远程：把被罚小组切为指定区域值日；对该区域再发一次表示「恢复原小组」（与官网按钮一致）
             kind = value if value in ('classroom', 'cleaning') else ''
             if not kind:
                 return False
             try:
-                store.apply_penalty_group_to(kind)
+                if store.penalty_duty_active(kind):
+                    store.revert_penalty_duty(kind)
+                else:
+                    store.apply_penalty_group_to(kind)
+            except ValueError:
+                return False
+            store.data_reloaded.emit()
+        elif op == 'penalty_set_duty':
+            # 远程：选好被罚同学后直接切为教室/清洁区值日（无需先新建被罚小组）
+            kind = cmd.get('kind') if cmd.get('kind') in ('classroom', 'cleaning') else ''
+            if not kind:
+                return False
+            try:
+                store.set_penalty_duty(kind, cmd.get('names'), cmd.get('name'))
             except ValueError:
                 return False
             store.data_reloaded.emit()

@@ -189,7 +189,7 @@ function manage(int $uid): never {
             // 远程：让被罚小组接管教室/清洁区当前值日（一键切换）
             if (!in_array($value,['classroom','cleaning'],true)) fail('请选择教室或清洁区');
             if (!in_array($value,$snap['scope']==='both' ? ['classroom','cleaning'] : [$snap['scope']],true)) fail('该区域当前未显示');
-            if (empty($snap['penalty_group'])) fail('电脑上还没有被罚小组，请先新建被罚小组');
+            if (empty($snap['penalty_group'])) fail('电脑上还没有被罚同学，请先选择被罚同学');
             break;
         case 'penalty_add':
             // 远程把被罚同学加入教室或清洁区本轮值日名单，或加入独立的被罚小组
@@ -206,6 +206,28 @@ function manage(int $uid): never {
             }
             if (!$namesOut) fail('请选择被罚同学');
             $cmd['names']=$namesOut;
+            $pgName=trim(text('name',80));
+            if ($pgName!=='') {
+                if (mb_strlen($pgName)>30 || strpbrk($pgName,'<>')!==false) fail('被罚小组名称格式不正确');
+                $cmd['name']=$pgName;
+            }
+            break;
+        case 'penalty_set_duty':
+            // 远程：选好被罚同学后直接切为教室/清洁区值日（无需先新建被罚小组）
+            $kind=text('kind',20);
+            if (!in_array($kind,['classroom','cleaning'],true)) fail('请选择教室或清洁区值日');
+            if (!in_array($kind,$snap['scope']==='both' ? ['classroom','cleaning'] : [$snap['scope']],true)) fail('该区域当前未显示');
+            $namesIn=$in['names']??null;
+            if (!is_array($namesIn) || !$namesIn || count($namesIn)>60) fail('请选择被罚同学');
+            $namesOut=[];
+            foreach ($namesIn as $nm) {
+                if (!is_string($nm)) fail('被罚同学姓名格式不正确');
+                $nm=trim($nm);
+                if ($nm==='' || mb_strlen($nm)>40 || strpbrk($nm,'<>')!==false) fail('被罚同学姓名格式不正确');
+                if (!in_array($nm,$namesOut,true)) $namesOut[]=$nm;
+            }
+            if (!$namesOut) fail('请选择被罚同学');
+            $cmd['kind']=$kind;$cmd['names']=$namesOut;
             $pgName=trim(text('name',80));
             if ($pgName!=='') {
                 if (mb_strlen($pgName)>30 || strpbrk($pgName,'<>')!==false) fail('被罚小组名称格式不正确');

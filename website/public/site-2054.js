@@ -89,7 +89,7 @@ async function pairing(action,data){
   $('quickInstall').hidden=!result.device;
   if(result.device){
     const hash='__INSTALLER_SHA256__';
-    const setup='ClassDuty2-Setup-2.0.8-win-x64.exe';
+    const setup='ClassDuty2-Setup-2.0.9-win-x64.exe';
     if(!/^[a-f0-9]{64}$/i.test(hash)||location.protocol!=='https:'){
       $('copyCmd').disabled=true;$('installCmd').value='请联系站长获取安装包；或下载安装后，在电脑的「设置 → 官网与远程管理」点「生成绑定二维码」扫码绑定。';
     }else{
@@ -174,7 +174,8 @@ function render(d,now){
       add(info,'span',g.members||'暂无成员','group-members');
       const ops=add(line,'div','','group-ops');
       button(ops,'临时换人',()=>inlineEditor(line,'调整本轮成员','用顿号或换行分隔姓名，增删后提交。换组后自动恢复。',g.members,value=>send('temporary',value,{index})));
-      if(g.temporary)button(ops,'恢复名单',()=>send('restore','',{index}),'outline remove');
+      if(g.penalty)button(ops,'编辑被罚名单',()=>editPenaltyDialog());
+      else if(g.temporary)button(ops,'恢复名单',()=>send('restore','',{index}),'outline remove');
     });
     const moves=add(card,'div','','row row-actions');
     add(moves,'strong','换组','row-label');
@@ -246,21 +247,9 @@ function render(d,now){
         };
       });
     }
-    const pen=add(card,'div','','row row-actions');
-    add(pen,'strong','被罚加入','row-label');
-    for(const key of (snap.scope==='both'?['classroom','cleaning']:[snap.scope])){
-      button(pen,`加入${labels[key]}本轮`,penaltyPicker(key,`${labels[key]}本轮`));
-    }
-    button(pen,snap.penalty_group?'编辑被罚小组':'新建被罚小组',penaltyPicker('group','被罚小组'));
-    if(snap.penalty_group){
-      const pg=snap.penalty_group;
-      const block=add(card,'details','','device-set');block.open=true;
-      add(block,'summary',`被罚小组 · ${(pg.members||'').split(/[\s、，,；;\/|｜]+/).filter(Boolean).length} 人`);
-      const body=add(block,'div','','device-set-body');
-      const info=add(body,'div','','') ; add(info,'strong',pg.name||'被罚小组');
-      add(body,'span',pg.members||'暂无成员','group-members');
-      const ops=add(body,'div','','group-ops');
-      button(ops,'编辑名单',()=>deviceForm('编辑被罚小组','保存被罚小组',fields=>{
+    function editPenaltyDialog(){
+      const pg=snap.penalty_group||{name:'被罚小组',members:''};
+      deviceForm('编辑被罚小组','保存被罚小组',fields=>{
         add(fields,'p','已勾选当前被罚小组成员：取消勾选即可移出，也可以勾选或手填新同学加入。保存后以本次选择为准；不影响正式小组与本轮值日。','hint');
         const nameLabel=add(fields,'label','被罚小组名称','field');
         const nameInput=add(nameLabel,'input');nameInput.maxLength=30;nameInput.required=true;nameInput.value=pg.name||'被罚小组';
@@ -278,14 +267,70 @@ function render(d,now){
           if(!names.length&&!confirm('没有选中任何同学，保存将删除整个被罚小组。继续吗？'))return;
           return send('penalty_set','',{names,name:nameInput.value.trim()||'被罚小组'});
         };
-      }));
+      });
+    }
+    function dutyPicker(key){
+      return ()=>deviceForm('切为'+labels[key]+'值日','切为'+labels[key]+'值日',fields=>{
+        add(fields,'p','选择被罚同学后，他们就直接成为'+labels[key]+'值日：设备端和官网只显示「'+labels[key]+'」这一张，不再单独显示被罚小组。不修改正式小组，换组或恢复后回到正常值日。','hint');
+        const pg=snap.penalty_group;
+        const nameLabel=add(fields,'label','被罚小组名称（可选）','field');
+        const nameInput=add(nameLabel,'input');nameInput.maxLength=30;nameInput.value=(pg&&pg.name)||'被罚小组';
+        const names=[];const seen=new Set();
+        const addName=n=>{const nm=String(n||'').trim();if(!nm||seen.has(nm))return;seen.add(nm);names.push(nm);};
+        for(const pool of Object.values(snap.roster||{}))for(const g of pool)for(const n of String(g.members||'').split(/[\s、，,；;\/|｜]+/))addName(n);
+        const current=(pg&&pg.members)||'';
+        for(const n of current.split(/[\s、，,；;\/|｜]+/))addName(n);
+        const picker=add(fields,'div','','pen-picker');
+        const status=add(picker,'div','','pen-status');
+        const search=add(status,'input');search.type='search';search.placeholder='搜索姓名…';search.setAttribute('aria-label','搜索姓名');
+        search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+        const counter=add(status,'span','已选 0 人','pen-count');
+        const list=add(picker,'div','','pen-list');
+        const pickedSet=new Set(current.split(/[\s、，,；;\/|｜]+/).map(x=>x.trim()).filter(Boolean));
+        const rows=[];
+        for(const nm of names){
+          const row=add(list,'label','','pen-check');const cb=add(row,'input');cb.type='checkbox';cb.value=nm;
+          if(pickedSet.has(nm))cb.checked=true;
+          add(row,'span',nm);rows.push(row);
+        }
+        if(!names.length)add(picker,'p','这个班级还没有正式名单里的姓名，可在下方手动填写。','hint');
+        const refreshCount=()=>{counter.textContent=`已选 ${list.querySelectorAll('input:checked').length} 人`;};
+        list.addEventListener('change',refreshCount);refreshCount();
+        search.oninput=()=>{const q=search.value.trim().toLowerCase();for(const row of rows)row.hidden=!!q&&!row.textContent.toLowerCase().includes(q);};
+        const extraLabel=add(fields,'label','名单里没有的名字（可选，用顿号或换行分隔）','field');
+        const extra=add(extraLabel,'textarea');extra.rows=2;extra.placeholder='例如：外班借读生';
+        return ()=>{
+          const picked=[...list.querySelectorAll('input:checked')].map(x=>x.value);
+          for(const n of String(extra.value||'').split(/[\s、，,；;\/|｜]+/)){const t=n.trim();if(t&&!picked.includes(t))picked.push(t);}
+          if(!picked.length)return note('请至少选择或填写一位被罚同学');
+          return send('penalty_set_duty','',{kind:key,names:picked,name:(nameInput.value||'').trim()||'被罚小组'});
+        };
+      });
+    }
+    const pen=add(card,'div','','row row-actions');
+    add(pen,'strong','被罚值日','row-label');
+    for(const key of (snap.scope==='both'?['classroom','cleaning']:[snap.scope])){
+      const active=snap.groups.some(g=>g.kind===key&&g.penalty);
+      if(active)button(pen,`恢复${labels[key]}原小组`,()=>send('penalty_duty',key),'');
+      else button(pen,`切为${labels[key]}值日`,dutyPicker(key));
+    }
+    const penAdd=add(card,'div','','row row-actions');
+    add(penAdd,'strong','被罚加入','row-label');
+    for(const key of (snap.scope==='both'?['classroom','cleaning']:[snap.scope])){
+      button(penAdd,`加入${labels[key]}本轮`,penaltyPicker(key,`${labels[key]}本轮`));
+    }
+    button(penAdd,snap.penalty_group?'编辑被罚小组':'保存为被罚小组',snap.penalty_group?editPenaltyDialog:penaltyPicker('group','被罚小组'));
+    if(snap.penalty_group&&!snap.groups.some(g=>g.penalty)){
+      const pg=snap.penalty_group;
+      const block=add(card,'details','','device-set');block.open=true;
+      add(block,'summary',`被罚小组 · ${(pg.members||'').split(/[\s、，,；;\/|｜]+/).filter(Boolean).length} 人`);
+      const body=add(block,'div','','device-set-body');
+      const info=add(body,'div','','') ; add(info,'strong',pg.name||'被罚小组');
+      add(body,'span',pg.members||'暂无成员','group-members');
+      add(body,'p','还没有切到值日。点上方「切为教室值日 / 切为清洁区值日」后，被罚小组就成为该区域当前值日，不再单独显示。','hint');
+      const ops=add(body,'div','','group-ops');
+      button(ops,'编辑名单',editPenaltyDialog);
       button(ops,'删除被罚小组',()=>{if(confirm('确定删除被罚小组？'))return send('penalty_set','',{names:[]});},'outline remove');
-      const dutyRow=add(body,'div','','row row-actions');
-      add(dutyRow,'strong','接管值日','row-label');
-      for(const key of (snap.scope==='both'?['classroom','cleaning']:[snap.scope])){
-        const active=snap.groups.some(g=>g.kind===key&&g.penalty);
-        if(!active)button(dutyRow,`${labels[key]}值日切到被罚小组`,()=>send('penalty_duty',key),'');
-      }
     }
     const scope=add(card,'div','','row row-actions');add(scope,'strong','显示范围','row-label');
     add(scope,'span','当前：'+labels[snap.scope],'row-current');

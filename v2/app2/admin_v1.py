@@ -976,8 +976,8 @@ class AdminWindow(QWidget):
         prow.setSpacing(8)
         self.btn_penalty_pick = QPushButton("选择被罚同学…")
         self.btn_penalty_pick.setMinimumHeight(40)
-        self.btn_penalty_pick.setToolTip("可加入教室/清洁区本轮值日，也可新建/追加到独立的被罚小组")
-        self.btn_penalty_pick.clicked.connect(self._choose_penalty)
+        self.btn_penalty_pick.setToolTip("选好被罚同学后，可直接切到教室值日或清洁区值日（被罚同学就是当前值日，不另显示被罚小组），也可加入本轮或单独保存为被罚小组")
+        self.btn_penalty_pick.clicked.connect(lambda: self._choose_penalty())
         self.btn_penalty_edit = QPushButton("编辑被罚小组…")
         self.btn_penalty_edit.setMinimumHeight(40)
         self.btn_penalty_edit.setToolTip("修改被罚小组的名称或成员：移出个别同学、纠正错名、加入新同学")
@@ -1005,11 +1005,11 @@ class AdminWindow(QWidget):
         duty_row.setSpacing(8)
         self.btn_penalty_duty_class = QPushButton("教室值日切到被罚小组")
         self.btn_penalty_duty_class.setMinimumHeight(40)
-        self.btn_penalty_duty_class.setToolTip("被罚小组接管教室值日：悬浮窗的「教室值日」直接显示被罚小组成员；换组后恢复")
+        self.btn_penalty_duty_class.setToolTip("把被罚同学直接切为教室值日：悬浮窗的「教室值日」显示他们，不再单独显示被罚小组；换组后恢复")
         self.btn_penalty_duty_class.clicked.connect(lambda: self._toggle_penalty_duty("classroom"))
         self.btn_penalty_duty_clean = QPushButton("清洁区值日切到被罚小组")
         self.btn_penalty_duty_clean.setMinimumHeight(40)
-        self.btn_penalty_duty_clean.setToolTip("被罚小组接管清洁区值日：悬浮窗的「清洁区」直接显示被罚小组成员；换组后恢复")
+        self.btn_penalty_duty_clean.setToolTip("把被罚同学直接切为清洁区值日：悬浮窗的「清洁区」显示他们，不再单独显示被罚小组；换组后恢复")
         self.btn_penalty_duty_clean.clicked.connect(lambda: self._toggle_penalty_duty("cleaning"))
         duty_row.addWidget(self.btn_penalty_duty_class)
         duty_row.addWidget(self.btn_penalty_duty_clean)
@@ -1086,35 +1086,27 @@ class AdminWindow(QWidget):
 
     # ---------------------------------------------------------------- 被罚
     def _sync_penalty_ui(self):
-        if hasattr(self, "lb_penalty_summary"):
-            parts = []
-            for kind, label in (("classroom", "教室本轮"), ("cleaning", "清洁区本轮")):
-                for g in self.store.duty_at(kind):
-                    if g.get("temporary") and not g.get("penalty"):
-                        parts.append(f"{label}：{g.get('members') or '未填写姓名'}")
-                        break
-            pg = self.store.penalty_group
-            if pg:
-                parts.append(f"{pg.get('name') or '被罚小组'}：{pg.get('members') or '未填写姓名'}")
-            pg = self.store.penalty_group
-            duty = self.store.penalty_duty_kinds()
-            if duty:
-                parts.insert(0, "值日接管：" + "、".join(
-                    ("教室值日" if k == "classroom" else "清洁区值日") + " ← " + ((pg or {}).get("name") or "被罚小组")
-                    for k in duty))
-            if parts:
-                text = "当前被罚：" + "；".join(parts) + "。"
-                text += ("可用「编辑被罚小组…」修改/删除它；点下方按钮可让被罚小组接管教室值日或清洁区值日（点一下切换，再点取消）。" if pg
-                         else "可继续选择被罚同学加入本轮，或新建独立的被罚小组。")
-            else:
-                text = ("选择被罚同学后，可勾选「加入教室本轮」「加入清洁区本轮」或「新建被罚小组」；"
-                        "加入本轮的同学直接进入对应区域当前值日名单，不新增小组、不改正式名单，换组后自动恢复；"
-                        "也可以选好被罚小组后，把教室值日或清洁区值日一键切换为被罚小组。")
-            self.lb_penalty_summary.setText(text)
         pg = self.store.penalty_group
+        duty = self.store.penalty_duty_kind()
+        duty_label = {"classroom": "教室值日", "cleaning": "清洁区值日"}.get(duty, "")
+        pg_name = (pg or {}).get("name") or "被罚小组"
+        pg_members = "、".join(split_members((pg or {}).get("members", "")))
+        if hasattr(self, "lb_penalty_summary"):
+            if duty and pg:
+                text = (f"当前被罚值日：{duty_label} ← {pg_name}（{pg_members}）。"
+                        f"被罚同学现在就是{duty_label}，不再单独显示被罚小组；"
+                        "可用「编辑被罚小组…」修改名单，或点「恢复…原小组」回到正常值日。")
+            elif pg:
+                text = (f"当前被罚小组：{pg_name}（{pg_members}），单独显示在悬浮窗和管理页。"
+                        "点下方「教室值日切到被罚小组」或「清洁区值日切到被罚小组」，"
+                        "它就直接成为该区域值日，不再单独显示。")
+            else:
+                text = ("选好被罚同学后，可直接切到教室值日或清洁区值日（被罚同学就是当前值日，"
+                        "不另外显示被罚小组）；也可以加入本轮值日，或单独保存为被罚小组。"
+                        "被罚小组同一时间只会显示在一处。")
+            self.lb_penalty_summary.setText(text)
         has_group = bool(pg)
-        has_temp = any(self.store.state.get("temporary", {}).get(k) for k in ("classroom", "cleaning")) or bool(
-            self.store.penalty_duty_kinds())
+        has_temp = any(self.store.state.get("temporary", {}).get(k) for k in ("classroom", "cleaning")) or bool(duty)
         for name in ("btn_penalty_edit", "btn_penalty_remove"):
             button = getattr(self, name, None)
             if button is not None:
@@ -1126,56 +1118,84 @@ class AdminWindow(QWidget):
             button = getattr(self, btn_name, None)
             if button is None:
                 continue
-            visible = has_group and kind in self.store.visible_kinds
+            visible = kind in self.store.visible_kinds
             active = self.store.penalty_duty_active(kind)
             button.setVisible(visible)
             button.setEnabled(visible and not web_only)
             button.setText(("恢复" + label + "原小组") if active else (label + "切到被罚小组"))
-            button.setToolTip(
-                "仅网页换组已开启：请在网页控制台操作" if web_only else
-                ("点击恢复" + label + "正常值日（下次换组也会自动恢复）" if active
-                 else ("被罚小组接管" + label + "：悬浮窗与官网的「" + label + "」直接显示被罚小组成员；换组后恢复")))
+            if web_only:
+                tip = "仅网页换组已开启：请在网页控制台操作"
+            elif active:
+                tip = "点击恢复" + label + "正常值日（下次换组也会自动恢复）"
+            elif not has_group:
+                tip = "点击后选择被罚同学，直接切为" + label + "（被罚小组不再单独显示）"
+            else:
+                tip = "把被罚小组切为" + label + "：悬浮窗与官网的「" + label + "」直接显示被罚同学，不再单独显示被罚小组"
+            button.setToolTip(tip)
         if hasattr(self, "btn_penalty_clear"):
             self.btn_penalty_clear.setEnabled(has_temp)
             self.btn_penalty_clear.setText("恢复本轮原名单")
 
-    def _choose_penalty(self):
+    def _choose_penalty(self, preset_kind: str = ""):
+        """选择被罚同学：可直接切到教室/清洁区值日，也可加入本轮或保存为被罚小组。
+
+        preset_kind 为 classroom / cleaning 时，默认选中「切为…值日」。
+        """
         dlg = QDialog(self)
         dlg.setWindowTitle("选择被罚同学")
         dlg.setObjectName("penaltyDialog")
-        dlg.resize(470, 600)
+        dlg.resize(500, 680)
         layout = QVBoxLayout(dlg)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(8)
         has_existing_group = bool(self.store.penalty_group)
-        intro = QLabel("勾选被罚的同学（可多选，也可手动填写名单里没有的名字），再选择去处："
-                       "加入教室本轮、加入清洁区本轮，或加入独立的「被罚小组」。加入本轮的同学"
-                       "会直接出现在对应区域当前值日名单里，不修改正式小组，换组后自动恢复；"
-                       "被罚小组会单独显示在悬浮窗和管理页，不参与正式轮换。"
-                       + ("要移出被罚小组成员、纠正错名，请用「编辑被罚小组…」。" if has_existing_group else ""))
+        intro = QLabel("勾选被罚的同学（可多选，也可手动填写名单里没有的名字），再选择去处：\n"
+                       "· 切为教室值日 / 切为清洁区值日：被罚同学直接成为该区域当前值日，"
+                       "悬浮窗只显示「教室值日」或「清洁区值日」，不再单独显示被罚小组；\n"
+                       "· 加入本轮：追加到当前值日名单里；\n"
+                       "· 保存为被罚小组：先单独存着，之后可一键切到教室或清洁区值日。")
         intro.setWordWrap(True)
         intro.setObjectName("hint")
         layout.addWidget(intro)
 
-        target_row = QHBoxLayout()
-        target_row.setSpacing(14)
+        row1 = QHBoxLayout()
+        row1.setSpacing(14)
+        ck_duty_class = QCheckBox("切为教室值日")
+        ck_duty_clean = QCheckBox("切为清洁区值日")
+        ck_duty_class.setToolTip("被罚同学就是教室值日（悬浮窗「教室值日」显示他们），不再多显示被罚小组")
+        ck_duty_clean.setToolTip("被罚同学就是清洁区值日（悬浮窗「清洁区」显示他们），不再多显示被罚小组")
+        ck_duty_class.setEnabled(bool(self.store.show_classroom))
+        ck_duty_clean.setEnabled(bool(self.store.show_cleaning))
+        ck_duty_class.setChecked(preset_kind == "classroom" or (not preset_kind and not has_existing_group))
+        ck_duty_clean.setChecked(preset_kind == "cleaning")
+        row1.addWidget(ck_duty_class)
+        row1.addWidget(ck_duty_clean)
+        row1.addStretch(1)
+        layout.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        row2.setSpacing(14)
         ck_class = QCheckBox("加入教室本轮值日")
         ck_clean = QCheckBox("加入清洁区本轮值日")
-        ck_group = QCheckBox("追加到被罚小组（单独显示）" if has_existing_group else "新建被罚小组（单独显示）")
-        ck_class.setChecked(bool(self.store.show_classroom))
-        ck_clean.setChecked(False)
-        ck_group.setChecked(False)
+        ck_group = QCheckBox("保存为被罚小组（不切换）")
         ck_class.setEnabled(bool(self.store.show_classroom))
         ck_clean.setEnabled(bool(self.store.show_cleaning))
-        target_row.addWidget(ck_class)
-        target_row.addWidget(ck_clean)
-        target_row.addWidget(ck_group)
-        target_row.addStretch(1)
-        layout.addLayout(target_row)
+        ck_group.setChecked(False)
+        row2.addWidget(ck_class)
+        row2.addWidget(ck_clean)
+        row2.addWidget(ck_group)
+        row2.addStretch(1)
+        layout.addLayout(row2)
 
-        def sync_targets(*_args):
-            # 至少勾一个区域，避免保存时无目标
-            pass
+        def exclusive_duty(source, other):
+            def _sync(checked):
+                if checked:
+                    other.blockSignals(True)
+                    other.setChecked(False)
+                    other.blockSignals(False)
+            source.toggled.connect(_sync)
+        exclusive_duty(ck_duty_class, ck_duty_clean)
+        exclusive_duty(ck_duty_clean, ck_duty_class)
 
         search = QLineEdit()
         search.setPlaceholderText("搜索姓名…")
@@ -1245,6 +1265,10 @@ class AdminWindow(QWidget):
                 QMessageBox.information(dlg, "请选择被罚同学", "请先勾选或填写至少一位被罚同学。")
                 return
             targets = []
+            if ck_duty_class.isChecked():
+                targets.append(("duty_classroom", "教室值日"))
+            if ck_duty_clean.isChecked():
+                targets.append(("duty_cleaning", "清洁区值日"))
             if ck_class.isChecked():
                 targets.append(("classroom", "教室本轮"))
             if ck_clean.isChecked():
@@ -1252,36 +1276,43 @@ class AdminWindow(QWidget):
             if ck_group.isChecked():
                 targets.append(("group", "被罚小组"))
             if not targets:
-                QMessageBox.information(dlg, "请选择去处", "请至少勾选「加入教室本轮」「加入清洁区本轮」或「新建被罚小组」。")
+                QMessageBox.information(dlg, "请选择去处",
+                                        "请至少勾选一个去处：切为教室值日、切为清洁区值日、加入本轮，或保存为被罚小组。")
                 return
-            existing = self.store.state.get("penalty_group") or {}
-            old_group_name = existing.get("name") or "被罚小组"
+            duty_targets = [k for k, _ in targets if k.startswith("duty_")]
+            if len(duty_targets) > 1:
+                QMessageBox.information(dlg, "只能切一处", "同一时间被罚小组只能作为教室值日或清洁区值日中的一处。")
+                return
             done = []
+            note = "换组或点「恢复…原小组」后回到正常值日。"
             for kind, label in targets:
                 try:
-                    if kind == "group":
+                    if kind == "duty_classroom":
+                        self.store.set_penalty_duty("classroom", picked)
+                        done.append(f"已切为教室值日（{len(picked)} 人）")
+                    elif kind == "duty_cleaning":
+                        self.store.set_penalty_duty("cleaning", picked)
+                        done.append(f"已切为清洁区值日（{len(picked)} 人）")
+                    elif kind == "group":
                         gname = (ed_group_name.text().strip() or "被罚小组")[:30]
-                        new_name = self.store.set_penalty_group_name(gname)
+                        self.store.set_penalty_group_name(gname)
                         added = self.store.add_penalty_to_group(picked)
                         if added:
-                            done.append(f"{label} +{len(added)} 人")
-                        if new_name != old_group_name:
-                            done.append(f"{label}更名为「{new_name}」")
+                            done.append(f"被罚小组 +{len(added)} 人")
+                        if not self.store.penalty_duty_kind():
+                            note = "被罚小组会单独显示在悬浮窗与管理页；点「教室值日切到被罚小组」或「清洁区值日切到被罚小组」可直接成为该区域值日。"
                     else:
                         added = self.store.add_penalty_to_round(kind, picked)
                         if added:
                             done.append(f"{label} +{len(added)} 人")
                 except ValueError as exc:
-                    QMessageBox.warning(dlg, "未加入", str(exc))
+                    QMessageBox.warning(dlg, "未处理", str(exc))
                     return
             if not done:
-                QMessageBox.information(dlg, "没有变化", "所选同学已经在对应名单里了，名称也没有变化。")
+                QMessageBox.information(dlg, "没有变化", "所选同学已经在对应名单里了。")
                 return
             info.setText("已处理：" + "；".join(done))
             self._after_penalty_change()
-            note = "对应区域换组后会自动恢复原名单。"
-            if any(k == "group" for k, _ in targets):
-                note += "\n被罚小组会单独显示在悬浮窗与管理页，可随时编辑或删除。"
             QMessageBox.information(dlg, "已处理",
                                     "、".join(picked) + "\n已完成：" + "；".join(done) +
                                     "\n\n" + note)
@@ -1320,11 +1351,15 @@ class AdminWindow(QWidget):
         self._after_penalty_change()
 
     def _toggle_penalty_duty(self, kind: str):
-        """一键让被罚小组接管教室值日/清洁区值日；再点一下恢复。"""
+        """把被罚小组切为教室值日/清洁区值日；再点恢复；还没有被罚小组时先选人。"""
         label = "教室值日" if kind == "classroom" else "清洁区值日"
         if self._web_only_locked():
             QMessageBox.information(self, "仅网页换组",
                                     "当前已开启「仅网页换组」，请在官网控制台切换" + label + "。")
+            return
+        if not self.store.penalty_group:
+            # 还没有被罚名单：直接打开选择器并预选「切为…值日」，不用先新建
+            self._choose_penalty(kind)
             return
         try:
             if self.store.penalty_duty_active(kind):
