@@ -259,6 +259,7 @@ def default_state() -> Dict[str, Any]:
                      "iterations": PASSWORD_ITERATIONS},
         "history": [],
         "penalty_group": {"name": "被罚小组", "members": ""},
+        "penalty_duty": [],
     }
 
 
@@ -294,6 +295,10 @@ class Store(QObject):
                     if k in ("classroom", "cleaning") and isinstance(entries, dict)}
             self.state["web_receipt"] = raw.get("web_receipt", "")
             self.state["penalty_group"] = self._norm_penalty_group(raw.get("penalty_group"))
+            duty = raw.get("penalty_duty")
+            self.state["penalty_duty"] = (
+                [k for k in ("classroom", "cleaning") if k in duty]
+                if isinstance(duty, list) and self.penalty_group else [])
         except FileNotFoundError:
             self.state = default_state()
         except Exception as e:
@@ -549,11 +554,19 @@ class Store(QObject):
     def duty_at(self, kind, step=0):
         if kind not in self.visible_kinds or not self.groups_for(kind):
             return []
+        if step == 0 and self.penalty_duty_active(kind):
+            base = self._group_at(kind, 0)
+            return [self.effective(kind, base)] if base else []
         count = self.group_count(kind)
         groups = [self._group_at(kind, step * count + i) for i in range(count)]
         return groups if step else [self.effective(kind, group) for group in groups]
 
     def effective(self, kind, group):
+        if group and self.penalty_duty_active(kind):
+            pg = self.penalty_group
+            if pg:
+                # 被罚小组接管该区域值日：成员取当前被罚小组，标题仍是教室值日 / 清洁区。
+                return dict(group, members=pg["members"], temporary=True, penalty=True)
         changes = self.state.get("temporary", {}).get(kind, {})
         if group and group["id"] in changes:
             return dict(group, members=changes[group["id"]], temporary=True)
@@ -562,6 +575,9 @@ class Store(QObject):
     def adjust_round(self, kind, gid, text):
         if kind not in self.visible_kinds or gid not in [g["id"] for g in self.duty_at(kind)]:
             raise ValueError("当前小组已变化，请重新选择。")
+        # 编辑当前显示的值日名单（含被罚值日）时，先从「被罚小组接管」回到正式小组再做临时调整。
+        if self.penalty_duty_active(kind):
+            self._drop_penalty_duty(kind)
         changes = self.state.setdefault("temporary", {}).setdefault(kind, {})
         if text is None:
             changes.pop(gid, None)
@@ -645,6 +661,9 @@ class Store(QObject):
             if kind in ("both", pool):
                 if self.state.get("temporary", {}).pop(pool, None):
                     restored = True
+                if self.penalty_duty_active(pool):
+                    self._drop_penalty_duty(pool)
+                    restored = True
                 group = self.next_group(pool)
                 if group:
                     self.state["current"][pool] = group["id"]
@@ -661,14 +680,23 @@ class Store(QObject):
         return self.advance(kind, _from_web=True)
 
     def select_from_web(self, kind: str, gid: str) -> bool:
-        """网页控制台直接选中某个小组（等效于本机下拉选组，不受仅网页换组限制）。"""
+        """网页控制台直接选中某个小组（等效于本机下拉选组，不受仅网页换组限制）。
+
+        即使选中的就是当前组，如果该区域还有本轮临时调整，也会结束临时调整
+        并记入更换记录，保证网页「会结束本轮临时调整」的承诺成立。
+        """
         if kind not in self.visible_kinds or not self.group_by_id(gid, kind):
             return False
         before = copy.deepcopy(self.state["current"])
-        if self.state["current"].get(kind) == gid:
+        had_override = (bool(self.state.get("temporary", {}).get(kind))
+                        or self.penalty_duty_active(kind))
+        same_group = self.state["current"].get(kind) == gid
+        if same_group and not had_override:
             return True
         self.state.get("temporary", {}).pop(kind, None)
-        self.state["current"][kind] = gid
+        self._drop_penalty_duty(kind)
+        if not same_group:
+            self.state["current"][kind] = gid
         self.state["last_switch"] = now_iso()
         self._record(before, "manual_" + kind)
         self.touch()
@@ -680,10 +708,17 @@ class Store(QObject):
         if kind not in self.visible_kinds:
             return
         before = copy.deepcopy(self.state["current"])
-        if self.state["current"].get(kind) == gid or not self.group_by_id(gid, kind):
+        if not self.group_by_id(gid, kind):
+            return
+        same = self.state["current"].get(kind) == gid
+        had_override = (bool(self.state.get("temporary", {}).get(kind))
+                        or self.penalty_duty_active(kind))
+        if same and not had_override:
             return
         self.state.get("temporary", {}).pop(kind, None)
-        self.state["current"][kind] = gid
+        self._drop_penalty_duty(kind)
+        if not same:
+            self.state["current"][kind] = gid
         self.state["last_switch"] = now_iso()
         self._record(before, "manual_" + kind)
         self.touch()
@@ -701,19 +736,29 @@ class Store(QObject):
             return False
         current = copy.deepcopy(self.state["current"])
         changed = False
-        for pool in self.visible_kinds:
+        # 恢复到那次换组之前的全部区域，即使该区域现在被隐藏（例如只显示教室时，
+        # 之前一起换过的清洁区也要一起还原，否则并不是真正回到换组前状态）。
+        for pool in ("classroom", "cleaning"):
             gid = before.get(pool)
-            if gid and self.group_by_id(gid, pool) and self.state["current"].get(pool) != gid:
+            if not gid or not self.group_by_id(gid, pool):
+                continue
+            if (self.state["current"].get(pool) != gid or self.penalty_duty_active(pool)
+                    or self.state.get("temporary", {}).get(pool)):
                 self.state["current"][pool] = gid
                 self.state.get("temporary", {}).pop(pool, None)
+                self._drop_penalty_duty(pool)
                 changed = True
         if not changed:
             return False
         self.state["last_switch"] = now_iso()
-        self.state["history"].insert(0, {
-            "at": now_iso(), "kind": "undo",
-            "before_ids": current, "source": "撤销上一次换组",
-        })
+        item = {"at": now_iso(), "kind": "undo", "before_ids": current, "source": "撤销上一次换组"}
+        for pool in ("classroom", "cleaning"):
+            old_group = self.group_by_id(current.get(pool), pool) or {}
+            new_group = self.group_by_id(self.state["current"].get(pool), pool) or {}
+            if old_group or new_group:
+                item[pool] = {"from": {"name": old_group.get("name") or "—"},
+                              "to": {"name": new_group.get("name") or "—"}}
+        self.state["history"].insert(0, item)
         del self.state["history"][HISTORY_LIMIT:]
         self.touch()
         return True
@@ -1247,16 +1292,74 @@ class Store(QObject):
         """整体设置被罚小组名单（清空则移除被罚小组）。返回规范化后的姓名。"""
         cleaned = [n for n in self._norm_penalty(names) if "<" not in n and ">" not in n]
         pg = self.state.setdefault("penalty_group", {"name": "被罚小组", "members": ""})
-        if members_text(cleaned) != pg.get("members", ""):
+        changed = members_text(cleaned) != pg.get("members", "")
+        if changed:
             pg["members"] = members_text(cleaned)
+        if not cleaned and self.state.get("penalty_duty"):
+            self.state["penalty_duty"] = []
+            changed = True
+        if changed:
             self.touch()
         return cleaned
 
     def remove_penalty_group(self) -> None:
         pg = self.state.get("penalty_group")
+        changed = False
         if pg and pg.get("members"):
             pg["members"] = ""
+            changed = True
+        if self.state.get("penalty_duty"):
+            self.state["penalty_duty"] = []
+            changed = True
+        if changed:
             self.touch()
+
+    # -------------------------------------------------- 被罚值日：让被罚小组接管教室/清洁区值日
+    def penalty_duty_kinds(self) -> List[str]:
+        """当前正被「被罚小组」接管的区域（仅返回正在显示且被罚小组存在的）。"""
+        if not self.penalty_group:
+            return []
+        duty = self.state.get("penalty_duty") or []
+        return [k for k in ("classroom", "cleaning") if k in duty and k in self.visible_kinds]
+
+    def penalty_duty_active(self, kind: str) -> bool:
+        return kind in ("classroom", "cleaning") and kind in self.penalty_duty_kinds()
+
+    def _drop_penalty_duty(self, kind: str = "") -> None:
+        duty = [k for k in (self.state.get("penalty_duty") or []) if k in ("classroom", "cleaning")]
+        new = [k for k in duty if k != kind] if kind else []
+        if new != duty:
+            self.state["penalty_duty"] = new
+
+    def apply_penalty_group_to(self, kind: str) -> bool:
+        """一键切换：让「被罚小组」接管指定区域（classroom / cleaning）的当前值日。
+
+        接管后悬浮窗、管理窗口与官网里，教室值日 / 清洁区显示的成员就是被罚小组的
+        成员；不修改正式小组，也不算一轮新的换组。该区域下一次换组、直接选组、
+        恢复本轮原名单或取消接管后，自动回到正常值日小组。返回是否发生了切换。
+        """
+        if kind not in ("classroom", "cleaning"):
+            raise ValueError("请选择教室或清洁区。")
+        if kind not in self.visible_kinds:
+            raise ValueError("该区域当前未显示，请先在显示范围中开启。")
+        if not self.penalty_group:
+            raise ValueError("请先创建被罚小组。")
+        duty = [k for k in (self.state.get("penalty_duty") or []) if k in ("classroom", "cleaning")]
+        if kind in duty:
+            return True  # 已经由被罚小组接管：幂等成功，不重复写
+        duty.append(kind)
+        self.state["penalty_duty"] = duty
+        self.state.get("temporary", {}).pop(kind, None)
+        self.touch()
+        return True
+
+    def revert_penalty_duty(self, kind: str) -> bool:
+        """取消指定区域的「被罚值日」，回到正常值日小组。"""
+        if kind not in (self.state.get("penalty_duty") or []):
+            return False
+        self._drop_penalty_duty(kind)
+        self.touch()
+        return True
 
     def add_penalty_to_round(self, kind: str, names: Any) -> List[str]:
         """把被罚同学追加到指定区域（classroom / cleaning）当前值日的本轮名单。
@@ -1268,12 +1371,16 @@ class Store(QObject):
             raise ValueError("请选择加入教室还是清洁区。")
         if kind not in self.visible_kinds:
             raise ValueError("该区域当前未显示，请先在显示范围中开启。")
-        groups = self.duty_at(kind)
-        if not groups:
-            raise ValueError("当前没有值日小组。")
         incoming = self._norm_penalty(names)
         if not incoming:
             raise ValueError("请先选择或填写被罚同学。")
+        duty_cleared = self.penalty_duty_active(kind)
+        if duty_cleared:
+            # 当前由被罚小组接管：先回到正式小组，再把被罚同学追加到本轮名单。
+            self._drop_penalty_duty(kind)
+        groups = self.duty_at(kind)
+        if not groups:
+            raise ValueError("当前没有值日小组。")
         added: List[str] = []
         changes = self.state.setdefault("temporary", {}).setdefault(kind, {})
         for g in groups:
@@ -1283,7 +1390,7 @@ class Store(QObject):
                 continue
             changes[g["id"]] = members_text(current + extra)
             added.extend(n for n in extra if n not in added)
-        if added:
+        if added or duty_cleared:
             self.touch()
         return added
 

@@ -631,11 +631,21 @@ html[data-theme=dark] #notice{background:#f2f2f2;color:#1f1f1f}
 /* 设备设置与远程选项（deviceForm / deviceFields 由 JS 动态生成） ---------- */
 #deviceFields h3{margin:20px 0 6px;font-size:13px;font-weight:650;letter-spacing:.02em;color:var(--accent)}
 #deviceFields h3:first-child{margin-top:0}
-.pen-check{
-  display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 8px;border-radius:6px;
-  font-size:13.5px;font-weight:500;line-height:1.5;color:var(--text);cursor:pointer;
+.pen-picker{display:grid;gap:8px;margin:10px 0 4px}
+.pen-status{display:flex;align-items:center;gap:8px}
+.pen-status input[type=search]{margin:0;flex:1;min-width:0}
+.pen-count{flex:none;font-size:12px;color:var(--text-3);white-space:nowrap}
+.pen-list{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:4px 6px;
+  max-height:236px;overflow:auto;padding:6px;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--surface-2);overscroll-behavior:contain;
 }
-.pen-check:hover{background:var(--surface-2)}
+.pen-check{
+  display:flex;align-items:center;gap:8px;min-height:36px;min-width:0;padding:4px 8px;border-radius:6px;
+  font-size:13.5px;font-weight:500;line-height:1.4;color:var(--text);cursor:pointer;
+}
+.pen-check:hover{background:var(--surface-3)}
+.pen-check span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pen-check input[type=checkbox]{width:18px;height:18px;max-width:none;margin:0;padding:0;flex:none;accent-color:var(--accent);appearance:auto}
 .device-set{margin:8px 0 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
 .device-set>summary{
@@ -780,6 +790,7 @@ html[data-theme=dark] #notice{background:#f2f2f2;color:#1f1f1f}
   .hero h1{font-size:28px}
   .cw-top-meta{white-space:normal}
   .console-actions .btn{flex:1 1 100%}
+  .pen-list{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
 }
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}

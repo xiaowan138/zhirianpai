@@ -1,4 +1,4 @@
-"""V2.0.6：支持官网扫码绑定；未连接官网时清理历史网页锁，连接后保留。"""
+"""V2.0.8：支持官网扫码绑定；未连接官网时清理历史网页锁，连接后保留。"""
 import copy
 import os
 import sys
@@ -15,7 +15,7 @@ from app2.offline import prepare_offline_store
 
 ROOT = Path(__file__).resolve().parents[2]
 app = QApplication([])
-assert EDITION_LABEL == "桌面版" and BUILD_TAG == "20270102"
+assert EDITION_LABEL == "桌面版" and BUILD_TAG == "20270103"
 with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work, LOCALAPPDATA=work):
     path = str(Path(work) / "offline.json")
     store = Store(path)

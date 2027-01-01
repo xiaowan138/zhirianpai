@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""V2.0.6：旧版雾面玻璃、圆角/锁定缩放、被罚加入本轮、快速导入、倒序视觉显示、触屏与官网扫码。"""
+"""V2.0.8：旧版雾面玻璃、圆角/锁定缩放、被罚加入本轮、快速导入、倒序视觉显示、触屏与官网扫码。"""
 import copy
 import os
 import sys
@@ -274,7 +274,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     # ---- 7. 官网扫码绑定接口设计（静态一致性） ----
     devices = (ROOT / "website" / "devices.php").read_text(encoding="utf-8")
     api = (ROOT / "website" / "public" / "api.php").read_text(encoding="utf-8")
-    js = (ROOT / "website" / "public" / "site-2052.js").read_text(encoding="utf-8")
+    js = (ROOT / "website" / "public" / "site-2053.js").read_text(encoding="utf-8")
     html = (ROOT / "website" / "public" / "index.html").read_text(encoding="utf-8")
     schema = (ROOT / "website" / "schema.sql").read_text(encoding="utf-8")
     assert "CREATE TABLE connects" in schema and (ROOT / "website" / "upgrade-205.sql").is_file()
@@ -292,7 +292,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "const TOUR_HOME" in js and "const TOUR_CONSOLE" in js
     assert "duty-tour-done" in js and "maybeAutoTour" in js
     # 官网新建设备的安装命令自动带上写好的绑定码；统一官方站点文案
-    assert "--autobind=" in js and "ClassDuty2-Setup-2.0.7-win-x64.exe" in js
+    assert "--autobind=" in js and "ClassDuty2-Setup-2.0.8-win-x64.exe" in js
     assert "官方统一" in html and "所有学校共用" in html
     # 官网远程：设备卡片有「被罚加入本轮」，devices.php 校验 penalty_add，Portal 支持该 op
     assert "penalty_add" in js and "penalty_add" in devices
@@ -382,6 +382,156 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "新建被罚小组" in js and "直接选" in js and "penalty_set" in js
     assert "case 'select':" in devices and "case 'penalty_set':" in devices
     assert "case 'penalty_add':" in devices and "'group'" in devices
-    assert "V2.0.7 更新" in html and "site-2052.js" in html
+    assert "V2.0.8 更新" in html and "site-2053.js" in html
+
+    # ================= V2.0.8 复核修复 + 被罚值日一键接管 =================
+    css = (ROOT / "website" / "public" / "site-2053.css").read_text(encoding="utf-8")
+    assert "pen-list" in js and "pen-count" in js and "已选" in js
+    assert "const box=add(fields,'div','','pref-row')" not in js  # 名单不再复用单行设置行
+    assert ".pen-list" in css and "grid-template-columns:repeat(auto-fill" in css and "max-height:236px" in css
+    assert hasattr(AdminWindow, "_edit_penalty_group") and hasattr(AdminWindow, "_delete_penalty_group")
+    assert hasattr(AdminWindow, "_toggle_penalty_duty")
+    readme = (ROOT / "v2" / "README.md").read_text(encoding="utf-8")
+    assert "V2.0.8" in readme and "暂停网站" not in readme and "当前交付：桌面离线版" not in readme
+
+    store.set_setting("web_only_switch", False)
+    store.state["temporary"] = {}
+    store.state["penalty_duty"] = []
+    store.remove_penalty_group()
+    store.set_display_scope("both")
+    store.touch()
+
+    # 复核 3：直接选组选中的就是当前组时，也要结束临时调整并记入更换记录
+    assert store.add_penalty_to_round("classroom", "复核甲") == ["复核甲"]
+    assert "复核甲" in store.current_classroom()["members"]
+    gid_now = store.state["current"]["classroom"]
+    hist_n = len(store.history)
+    assert store.select_from_web("classroom", gid_now) is True
+    assert "复核甲" not in store.current_classroom()["members"]
+    assert not store.state.get("temporary", {}).get("classroom")
+    assert len(store.history) == hist_n + 1 and store.history[0]["kind"] == "manual_classroom"
+    # 远程同组 select 同样生效
+    assert store.add_penalty_to_round("classroom", "复核乙") == ["复核乙"]
+    gid_now = store.state["current"]["classroom"]
+    cmd_same = dict(id="%064x" % 901, op="select", value="classroom", gid=gid_now, names=[],
+                    expires=time.time() + 90, rev=snapshot(store, p.policy)["rev"])
+    assert p.apply(cmd_same) is True
+    assert "复核乙" not in store.current_classroom()["members"]
+    assert not store.state.get("temporary", {}).get("classroom")
+
+    # 复核 4：两处都显示时一起换组，再只显示教室，撤销要连隐藏的清洁区一起恢复
+    store.set_display_scope("both")
+    store._advance_lock = 0
+    store.state["temporary"] = {}
+    store.state["penalty_duty"] = []
+    store.state["current"] = {"classroom": store.groups[1]["id"], "cleaning": store.groups[0]["id"]}
+    store.touch()
+    before_pair = copy.deepcopy(store.state["current"])
+    assert store.advance("both") is True
+    assert store.state["current"] != before_pair
+    store.set_display_scope("classroom")
+    assert store.undo_last_switch() is True
+    assert store.state["current"] == before_pair  # 含隐藏的清洁区
+    store.set_display_scope("both")
+    assert store.history[0]["kind"] == "undo"
+
+    # 被罚小组：可改名、可替换成员（移出个别同学）
+    store.set_display_scope("both")
+    store.state["temporary"] = {}
+    store.touch()
+    store.set_penalty_group_name("罚组甲")
+    assert store.add_penalty_to_group(["罚一", "罚二", "罚三"]) == ["罚一", "罚二", "罚三"]
+    assert store.set_penalty_group(["罚一", "罚三"]) == ["罚一", "罚三"]
+    assert store.penalty_group_members() == ["罚一", "罚三"]
+    store.set_penalty_group_name("违纪小组")
+    assert store.penalty_group["name"] == "违纪小组"
+    assert store.add_penalty_to_group(["罚一"]) == []
+
+    # 一键被罚值日：教室值日接管
+    class_before = store.current_classroom()["members"]
+    clean_before = store.current_cleaning()["members"]
+    assert store.apply_penalty_group_to("classroom") is True
+    assert store.penalty_duty_active("classroom") and not store.penalty_duty_active("cleaning")
+    cur = store.current_classroom()
+    assert cur["members"] == "罚一、罚三" and cur.get("penalty") and cur.get("temporary")
+    assert cur["id"] == store.state["current"]["classroom"]  # 仍是当前正式小组，不改正式名单
+    assert store.current_cleaning()["members"] == clean_before
+    assert store.state["groups"][1]["members"].startswith("赵六") or "罚一" not in "".join(
+        g["members"] for g in store.state["groups"])
+    assert store.classroom_at()[0]["members"] == "罚一、罚三"
+    assert store.resolve().classroom["members"] == "罚一、罚三"
+    fw.refresh(); app.processEvents()
+    assert "罚一" in fw.lb_members.text() and "教室值日" in fw.lb_today_tag.text()
+    # 被罚小组修改后，值日显示实时同步
+    store.set_penalty_group(["罚一", "罚三", "罚四"])
+    assert store.current_classroom()["members"] == "罚一、罚三、罚四"
+    # 持久化
+    reloaded = Store(path)
+    assert reloaded.penalty_duty_active("classroom") and reloaded.current_classroom()["members"] == "罚一、罚三、罚四"
+    # 管理窗口：标题仍是教室值日生，下拉显示被罚小组名称，摘要提示接管
+    admin.refresh_today(); app.processEvents()
+    assert "被罚值日中" in admin.lb_today_head.text()
+    assert admin.cb_classroom.currentText().startswith("违纪小组")
+    assert "值日接管" in admin.lb_penalty_summary.text()
+    assert admin.btn_penalty_duty_class.text().startswith("恢复")
+    # 清洁区也能接管（两处可同时）
+    assert store.apply_penalty_group_to("cleaning") is True
+    assert store.current_cleaning()["members"] == "罚一、罚三、罚四"
+    fw.refresh(); app.processEvents()
+    assert any("罚一" in r["names"].text() for r in fw._area_rows())
+    # 取消接管 -> 恢复原小组
+    assert store.revert_penalty_duty("classroom") is True
+    assert store.current_classroom()["members"] == class_before
+    assert store.current_cleaning()["members"] == "罚一、罚三、罚四"
+    # 换组自动结束被罚值日
+    store._advance_lock = 0
+    assert store.advance("cleaning") is True
+    assert not store.penalty_duty_active("cleaning")
+    assert store.current_cleaning()["members"] in ("张三、李四、王五", "赵六、孙七、周八", "吴九、郑十、冯十一")
+    # 管理窗口按钮切换
+    admin._toggle_penalty_duty("classroom")
+    assert store.penalty_duty_active("classroom")
+    admin._toggle_penalty_duty("classroom")
+    assert not store.penalty_duty_active("classroom")
+    # 只有改名没有新成员时，选择器流程也要成功（不再误报「无需重复加入」）
+    store.state["temporary"] = {}
+    store.touch()
+    # 悬浮窗快捷面板可直接选被罚小组
+    fw._pick_group("classroom", "__penalty__")
+    assert store.penalty_duty_active("classroom")
+    assert store.current_classroom()["members"] == "罚一、罚三、罚四"
+    # 已接管时再次 apply 幂等成功
+    assert store.apply_penalty_group_to("classroom") is True
+    # 被罚值日期间从下拉/网页选择当前正式小组 -> 取消接管并记入更换记录
+    gid_now = store.state["current"]["classroom"]
+    assert store.select_from_web("classroom", gid_now) is True
+    assert not store.penalty_duty_active("classroom")
+    assert store.current_classroom()["members"] == class_before
+    # 快照带被罚标记；远程 penalty_duty 可切换
+    assert store.apply_penalty_group_to("classroom") is True
+    snap = snapshot(store, p.policy)
+    pg_group = [x for x in snap["groups"] if x["kind"] == "classroom"][0]
+    assert pg_group.get("penalty") is True and pg_group["members"] == "罚一、罚三、罚四"
+    assert store.revert_penalty_duty("classroom") is True
+    store.touch()
+    cmd_duty = dict(id="%064x" % 902, op="penalty_duty", value="classroom", names=[],
+                    expires=time.time() + 90, rev=snapshot(store, p.policy)["rev"])
+    assert p.apply(cmd_duty) is True
+    assert store.penalty_duty_active("classroom")
+    # 隐藏区域不可远程接管
+    store.revert_penalty_duty("classroom")
+    store.set_display_scope("classroom")
+    store.touch()
+    cmd_hidden = dict(id="%064x" % 903, op="penalty_duty", value="cleaning", names=[],
+                      expires=time.time() + 90, rev=snapshot(store, p.policy)["rev"])
+    assert p.apply(cmd_hidden) is False
+    store.set_display_scope("both")
+    # 删除被罚小组自动结束被罚值日并恢复正式成员
+    assert store.apply_penalty_group_to("classroom") is True
+    store.remove_penalty_group()
+    assert not store.penalty_duty_active("classroom")
+    assert "罚一" not in store.current_classroom()["members"]
+    assert "case 'penalty_duty':" in devices and "penalty_duty" in portal_src and "penalty_duty" in js
+    assert "pen-list" in js and "接管值日" in js
 
 print("V2.0.5 new features and fixes checks passed")

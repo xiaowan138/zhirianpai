@@ -107,7 +107,8 @@ def snapshot(store, policy):
     for kind in store.visible_kinds:
         for g in store.duty_at(kind):
             groups.append(dict(kind=kind, id=g['id'], name=g['name'][:100],
-                               members=g['members'][:1000], temporary=bool(g.get('temporary'))))
+                               members=g['members'][:1000], temporary=bool(g.get('temporary')),
+                               penalty=bool(g.get('penalty'))))
     pools = ('classroom', 'cleaning') if store.group_mode == 'separate' else ('shared',)
     roster = {pool: [{key: g[key] for key in ('id','name','members')} for g in store.groups_for(pool)]
               for pool in pools}
@@ -570,6 +571,16 @@ class Portal(QObject):
         elif op == 'select' and value in store.visible_kinds:
             gid = cmd.get('gid')
             if not isinstance(gid, str) or not store.select_from_web(value, gid):
+                return False
+            store.data_reloaded.emit()
+        elif op == 'penalty_duty':
+            # 远程：让被罚小组接管指定区域（classroom / cleaning）的当前值日
+            kind = value if value in ('classroom', 'cleaning') else ''
+            if not kind:
+                return False
+            try:
+                store.apply_penalty_group_to(kind)
+            except ValueError:
                 return False
             store.data_reloaded.emit()
         elif op == 'penalty_add':

@@ -185,6 +185,12 @@ function manage(int $uid): never {
             $index=$in['index']??null;
             if (!is_int($index) || !isset($snap['groups'][$index]) || mb_strlen($value)>1000 || strpbrk($value,'<>')!==false) fail('名单格式不正确');
             $cmd['index']=$index;break;
+        case 'penalty_duty':
+            // 远程：让被罚小组接管教室/清洁区当前值日（一键切换）
+            if (!in_array($value,['classroom','cleaning'],true)) fail('请选择教室或清洁区');
+            if (!in_array($value,$snap['scope']==='both' ? ['classroom','cleaning'] : [$snap['scope']],true)) fail('该区域当前未显示');
+            if (empty($snap['penalty_group'])) fail('电脑上还没有被罚小组，请先新建被罚小组');
+            break;
         case 'penalty_add':
             // 远程把被罚同学加入教室或清洁区本轮值日名单，或加入独立的被罚小组
             if (!in_array($value,['classroom','cleaning','group'],true)) fail('请选择加入教室、清洁区或新建被罚小组');

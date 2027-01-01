@@ -932,16 +932,22 @@ class FloatWindow(QWidget):
         if kind not in self.store.visible_kinds:
             return
         self._close_quick_popup()
-        groups = self.store.groups_for(kind)
+        groups = list(self.store.groups_for(kind))
         if not groups:
             return
+        pg = self.store.penalty_group
+        if pg:
+            # 被罚小组也可一键接管本区域值日（选择后由被罚小组成员显示为教室值日/清洁区）
+            groups.append({"id": "__penalty__", "name": pg.get("name") or "被罚小组",
+                           "members": pg.get("members", "")})
         logging.info("打开快捷换组面板：%s，共 %d 组", kind, len(groups))
         plan = self.store.resolve()
         current = plan.classroom if kind == "classroom" else (
             plan.areas[0][1] if plan.areas else None)
+        current_id = "__penalty__" if self.store.penalty_duty_active(kind) else (
+            current.get("id") if current else None)
         title = "切换教室值日组" if kind == "classroom" else "切换清洁区值日组"
-        popup = QuickGroupPopup(self, title, groups,
-                                current.get("id") if current else None,
+        popup = QuickGroupPopup(self, title, groups, current_id,
                                 lambda gid: self._pick_group(kind, gid),
                                 show_members=self.store.settings.get("show_members", True))
         self._quick_popup = popup
@@ -965,6 +971,12 @@ class FloatWindow(QWidget):
             self._show_web_only_tip()
             return
         logging.info("快捷面板选择：%s", kind)
+        if gid == "__penalty__":
+            try:
+                self.store.apply_penalty_group_to(kind)
+            except ValueError:
+                return
+            return
         if kind == "classroom":
             self.store.set_current_classroom(gid)
         else:

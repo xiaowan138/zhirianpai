@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """值日安排 V2.0 · 班级值日管理"""
-__version__ = "2.0.7"
-BUILD_TAG = "20270102"
+__version__ = "2.0.8"
+BUILD_TAG = "20270103"
 EDITION_LABEL = "桌面版"
 DATA_VERSION = 1
 APP_DIR_NAME = "ClassDuty2"
