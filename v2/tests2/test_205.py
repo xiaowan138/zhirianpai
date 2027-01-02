@@ -274,7 +274,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     # ---- 7. 官网扫码绑定接口设计（静态一致性） ----
     devices = (ROOT / "website" / "devices.php").read_text(encoding="utf-8")
     api = (ROOT / "website" / "public" / "api.php").read_text(encoding="utf-8")
-    js = (ROOT / "website" / "public" / "site-2055.js").read_text(encoding="utf-8")
+    js = (ROOT / "website" / "public" / "site-2056.js").read_text(encoding="utf-8")
     html = (ROOT / "website" / "public" / "index.html").read_text(encoding="utf-8")
     schema = (ROOT / "website" / "schema.sql").read_text(encoding="utf-8")
     assert "CREATE TABLE connects" in schema and (ROOT / "website" / "upgrade-205.sql").is_file()
@@ -292,7 +292,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "const TOUR_HOME" in js and "const TOUR_CONSOLE" in js
     assert "duty-tour-done" in js and "maybeAutoTour" in js
     # 官网新建设备的安装命令自动带上写好的绑定码；统一官方站点文案
-    assert "--autobind=" in js and "ClassDuty2-Setup-2.1.0-win-x64.exe" in js
+    assert "--autobind=" in js and "ClassDuty2-Setup-2.1.1-win-x64.exe" in js
     assert "官方统一" in html and "所有学校共用" in html
     # 官网远程：设备卡片有「被罚加入本轮」，devices.php 校验 penalty_add，Portal 支持该 op
     assert "penalty_add" in js and "penalty_add" in devices
@@ -382,17 +382,17 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "保存为被罚小组" in js and "切为" in js and "penalty_set" in js and "penalty_set_duty" in js
     assert "case 'select':" in devices and "case 'penalty_set':" in devices
     assert "case 'penalty_add':" in devices and "'group'" in devices
-    assert "V2.1.0 更新" in html and "site-2055.js" in html
+    assert "V2.1.1 更新" in html and "site-2056.js" in html
 
     # ================= V2.0.8 复核修复 + 被罚值日一键接管 =================
-    css = (ROOT / "website" / "public" / "site-2055.css").read_text(encoding="utf-8")
+    css = (ROOT / "website" / "public" / "site-2056.css").read_text(encoding="utf-8")
     assert "pen-list" in js and "pen-count" in js and "已选" in js
     assert "const box=add(fields,'div','','pref-row')" not in js  # 名单不再复用单行设置行
     assert ".pen-list" in css and "grid-template-columns:repeat(auto-fill" in css and "max-height:236px" in css
     assert hasattr(AdminWindow, "_edit_penalty_group") and hasattr(AdminWindow, "_delete_penalty_group")
     assert hasattr(AdminWindow, "_toggle_penalty_duty")
     readme = (ROOT / "v2" / "README.md").read_text(encoding="utf-8")
-    assert "V2.1.0" in readme and "暂停网站" not in readme and "当前交付：桌面离线版" not in readme
+    assert "V2.1.1" in readme and "暂停网站" not in readme and "当前交付：桌面离线版" not in readme
 
     store.set_setting("web_only_switch", False)
     store.state["temporary"] = {}
@@ -609,6 +609,10 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "远程直切甲" not in store.current_classroom()["members"]
     assert "case 'penalty_duty':" in devices and "case 'penalty_set_duty':" in devices
     assert "penalty_set_duty" in portal_src and "penalty_set_duty" in js
+    # 直接选组必须把区域（classroom/cleaning）作为 value 传给后端，否则 devices.php 会报「请选择范围」
+    assert "send('select',key,{gid:sel.value})" in js
+    assert "send('select',''" not in js
+    assert "case 'select':" in devices and "in_array($value,['classroom','cleaning'],true)" in devices
     assert "pen-list" in js and "切为" in js and "恢复" in js
 
     # ===== V2.1.0：被罚操作撤销栈 + 官网差异预览/撤销 =====

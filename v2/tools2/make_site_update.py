@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "website"
 DIST = ROOT / "v2" / "dist2"
 DEFAULT_KEY = ROOT / "handoff" / "site-update-signing-key.pem"
-DEFAULT_INSTALLER = DIST / "V2.1.0" / "ClassDuty2-Setup-2.1.0-win-x64.exe"
+DEFAULT_INSTALLER = DIST / "V2.1.1" / "ClassDuty2-Setup-2.1.1-win-x64.exe"
 PUBKEY_FILE = WEB / "update_pubkey.php"
 ROOT_FILES = (
     "admin.php", "admin_lib.php", "devices.php", "verify.php", "homepage.json",
@@ -94,7 +94,7 @@ def normalize_site_js(source: bytes, installer: Path) -> bytes:
     replacement = "const hash='" + file_sha256(installer) + "';"
     text, count = HASH_RE.subn(replacement, text)
     if count != 1:
-        raise ValueError("site-2055.js 中应当恰好有一个 const hash=... 安装器摘要")
+        raise ValueError("site-2056.js 中应当恰好有一个 const hash=... 安装器摘要")
     return text.encode("utf-8")
 
 
@@ -116,7 +116,7 @@ def collect_files(web: Path, installer: Path) -> tuple[dict[str, bytes], dict[st
         rel = "public/" + path.name
         validate_rel_path(rel)
         data = path.read_bytes()
-        if rel == "public/site-2055.js":
+        if rel == "public/site-2056.js":
             data = normalize_site_js(data, installer)
         files[rel] = data
     if "site_release.php" not in files:
@@ -140,7 +140,7 @@ def build_update(
     if not notes or len(notes) > 4000:
         raise ValueError("更新说明不能为空，且不超过 4000 字")
     if not installer.is_file():
-        raise FileNotFoundError(f"找不到用于写入 site-2055.js 的安装器：{installer}")
+        raise FileNotFoundError(f"找不到用于写入 site-2056.js 的安装器：{installer}")
     files, _ = collect_files(web, installer)
     release_version = release_from_php(files["site_release.php"])
     if release_version != version:
@@ -237,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--released", help="发布日期 YYYY-MM-DD（默认今天）")
     parser.add_argument("--min-version", default="", help="允许升级的最低当前版本，可留空")
     parser.add_argument("--migration", action="append", default=[], help="可选：website/migrations 下的 SQL 文件，可重复")
-    parser.add_argument("--installer", help="用于写入 site-2055.js 的安装器路径")
+    parser.add_argument("--installer", help="用于写入 site-2056.js 的安装器路径")
     parser.add_argument("--key", default=str(DEFAULT_KEY), help="Ed25519 签名私钥 PEM（仅发布维护者本机）")
     parser.add_argument("--output", help="输出 ZIP 路径（默认 v2/dist2/site-updates/...）")
     args = parser.parse_args(argv)

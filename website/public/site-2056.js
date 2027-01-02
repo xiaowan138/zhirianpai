@@ -89,7 +89,7 @@ async function pairing(action,data){
   $('quickInstall').hidden=!result.device;
   if(result.device){
     const hash='__INSTALLER_SHA256__';
-    const setup='ClassDuty2-Setup-2.1.0-win-x64.exe';
+    const setup='ClassDuty2-Setup-2.1.1-win-x64.exe';
     if(!/^[a-f0-9]{64}$/i.test(hash)||location.protocol!=='https:'){
       $('copyCmd').disabled=true;$('installCmd').value='请联系站长获取安装包；或下载安装后，在电脑的「设置 → 官网与远程管理」点「生成绑定二维码」扫码绑定。';
     }else{
@@ -190,7 +190,7 @@ function render(d,now){
         const sel=add(add(fields,'label','选择'+labels[key]+'小组','field'),'select');
         (pool||[]).forEach(g=>{const op=add(sel,'option',`${g.name}　${g.members||'暂无成员'}`);op.value=g.id;});
         if(picked)sel.value=picked.id;
-        return ()=>{if(!sel.value)return note('请选择小组');return send('select','',{gid:sel.value});};
+        return ()=>{if(!sel.value)return note('请选择小组');return send('select',key,{gid:sel.value});};
       }));
     }
     function penaltyPicker(key,label){
