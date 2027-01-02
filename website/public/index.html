@@ -11,8 +11,8 @@
   <script>
     (()=>{try{const t=localStorage.getItem('duty-theme');const d=t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.dataset.theme='dark';}catch{}})();
   </script>
-<link rel="stylesheet" href="site-2054.css">
-<script defer src="site-2054.js"></script>
+<link rel="stylesheet" href="site-2055.css">
+<script defer src="site-2055.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#home">跳到主要内容</a>
@@ -57,9 +57,9 @@
           <h1>班级值日，<br><em>清晰到每一天。</em></h1>
           <p class="lede">值日安排是一款面向教室大屏的班级值日软件：把每天的教室与清洁区分工清楚展示，临时请假可在手机网页上调整当班成员，电脑确认后生效。日常排班保存在本机，断网也能正常换组。</p>
           <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.9-win-x64.exe">
+            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.1.0-win-x64.exe">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 13.2h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              下载 Windows 版 V2.0.9
+              下载 Windows 版 V2.1.0
             </a>
             <button id="start" class="btn btn-secondary btn-lg" type="button">登录控制台
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10M8.5 3.8L12.7 8l-4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -277,26 +277,32 @@
       <div class="wrap">
         <div class="section-head">
           <p class="eyebrow">更新日志</p>
-          <h2>V2.0.9 更新</h2>
-          <p class="section-lede">当前版本为 V2.0.9。以下是本轮被罚小组体验整改与修复说明。</p>
+          <h2>V2.1.0 更新</h2>
+          <p class="section-lede">当前版本为 V2.1.0。以下是本轮被罚操作撤销、差异预览与体验优化说明。</p>
         </div>
         <article class="release">
           <div class="release-meta">
-            <span class="release-version">V2.0.9</span>
+            <span class="release-version">V2.1.0</span>
             <span class="release-tag">当前版本</span>
             <span class="release-date">Windows 10 / 11 x64</span>
           </div>
           <div class="release-body">
-            <h3>V2.0.9 桌面端</h3>
+            <h3>V2.1.0 桌面端</h3>
             <ul>
-              <li><strong>被罚小组直接切为教室值日 / 清洁区值日</strong>：「选择被罚同学…」里勾选同学后可直接勾「切为教室值日」或「切为清洁区值日」，不必先新建被罚小组；被罚同学立即成为该区域当前值日，悬浮窗只显示「教室值日」或「清洁区值日」。</li>
-              <li><strong>同一时间只显示一处</strong>：被罚小组切到教室值日后不再单独显示被罚小组卡片；从教室切到清洁区时教室自动回到正常小组；点「恢复…原小组」、换组、直接选组或恢复本轮原名单后恢复，被罚名单仍保留。</li>
-              <li><strong>原有用法保留</strong>：仍可「加入教室本轮 / 加入清洁区本轮」或「保存为被罚小组」单独显示；被罚面板的「教室值日切到被罚小组 / 清洁区值日切到被罚小组」在没有名单时会先打开选人弹窗。</li>
+              <li><strong>撤销上一次被罚操作</strong>：被罚面板新增「撤销上一次被罚操作」，可一键撤销最近一次被罚相关操作（加入本轮 / 切为教室或清洁区值日 / 编辑被罚小组 / 删除被罚小组 / 恢复原小组），最多保留最近 10 步，恢复到操作前的状态。</li>
+              <li><strong>换组后撤销栈自动失效</strong>：一旦换组，之前基于旧本轮状态的被罚撤销记录自动清空，不会误把当前值日组回退。</li>
             </ul>
-            <h3>V2.0.9 官网</h3>
+            <h3>V2.1.0 官网</h3>
             <ul>
-              <li><strong>官网直接切为被罚值日</strong>：设备卡片新增「切为教室值日 / 切为清洁区值日」与「恢复…原小组」，选择被罚同学后直接下发，无需先建被罚小组；被罚值日期间不再重复显示被罚小组块。</li>
-              <li><strong>静态资源版本化</strong>：官网脚本与样式升级为 site-2054.js/css、admin-2054.js/css。</li>
+              <li><strong>被罚变更差异预览</strong>：官网执行「切为教室值日 / 切为清洁区值日」或「保存被罚小组」前，先显示「当前名单 → 变更后名单」确认，避免误操作。</li>
+              <li><strong>远程撤销上一次被罚操作</strong>：设备卡片「被罚值日」行新增「撤销上一次被罚操作」，显示最近一次被罚操作名称并一键回滚。</li>
+              <li><strong>发布一致性自动门禁</strong>：新增 <code>verify_release.py --consistency</code>，自动校验完整网站包、签名更新包、静态资源与安装器摘要的一致性。</li>
+              <li><strong>静态资源版本化</strong>：升级为 site-2055.js/css、admin-2055.js/css。</li>
+            </ul>
+            <h3>V2.0.9 回顾</h3>
+            <ul>
+              <li><strong>被罚小组直接切为教室/清洁区值日</strong>：选好被罚同学后可直接勾「切为教室值日 / 切为清洁区值日」，不必先新建被罚小组。</li>
+              <li><strong>同一时间只显示一处</strong>：切到教室后不再单独显示被罚小组；从教室切到清洁区时教室自动恢复；保留加入本轮与独立被罚小组。</li>
             </ul>
             <h3>V2.0.8 回顾</h3>
             <ul>
@@ -358,13 +364,13 @@
             <h2>把值日安排装进教室电脑</h2>
             <p>适用于 Windows 10 / 11 x64，支持触摸一体机。安装后首次启动即可排班，无需登录；远程管理需登录网页并完成配对。</p>
             <div class="download-facts">
-              <div><b>V2.0.9</b>当前版本</div>
+              <div><b>V2.1.0</b>当前版本</div>
               <div><b>Windows x64</b>Windows 10 / 11</div>
               <div><b>SHA-256</b>安装命令校验安装包</div>
             </div>
           </div>
           <div class="download-actions">
-            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.0.9-win-x64.exe">
+            <a class="btn btn-primary btn-lg" href="/ClassDuty2-Setup-2.1.0-win-x64.exe">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.2M4.8 6.6L8 9.8l3.2-3.2M2.8 13.2h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               下载 Windows 安装包
             </a>
@@ -432,7 +438,7 @@
       </div>
       <div class="footer-col">
         <h4>资源</h4>
-        <a href="#download">下载 V2.0.9</a>
+        <a href="#download">下载 V2.1.0</a>
         <button class="link-btn" id="feedback" type="button">提交 Bug / 查看进度</button>
         <button class="link-btn" id="footerCenter" type="button" hidden>用户中心</button>
       </div>
@@ -444,7 +450,7 @@
     </div>
     <div class="wrap footer-bottom">
       <span>© 2026 值日安排 · ClassDuty</span>
-      <span>V2.0.9 · PHP 8.4 · Nginx / 宝塔</span>
+      <span>V2.1.0 · PHP 8.4 · Nginx / 宝塔</span>
     </div>
   </footer>
 

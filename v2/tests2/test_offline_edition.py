@@ -15,7 +15,7 @@ from app2.offline import prepare_offline_store
 
 ROOT = Path(__file__).resolve().parents[2]
 app = QApplication([])
-assert EDITION_LABEL == "桌面版" and BUILD_TAG == "20270104"
+assert EDITION_LABEL == "桌面版" and BUILD_TAG == "20270105"
 with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work, LOCALAPPDATA=work):
     path = str(Path(work) / "offline.json")
     store = Store(path)

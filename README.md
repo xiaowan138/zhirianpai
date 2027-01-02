@@ -5,7 +5,7 @@
 
 **官方站点：<https://classduty.ohmo.top>**
 
-[![最新版本](https://img.shields.io/badge/version-V2.0.9-0f6cbd)](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.0.9)
+[![最新版本](https://img.shields.io/badge/version-V2.1.0-0f6cbd)](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.1.0)
 [![平台](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-107c41)](https://github.com/xiaowan138/zhirianpai/releases)
 [![许可证](https://img.shields.io/badge/license-MIT-666)](LICENSE)
 
@@ -13,10 +13,10 @@
 
 | 附件 | 用途 |
 | --- | --- |
-| [ClassDuty2-Setup-2.0.9-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.9/ClassDuty2-Setup-2.0.9-win-x64.exe) | 安装或覆盖升级，支持单文件安装包 |
-| [ClassDuty2-Portable-2.0.9-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.9/ClassDuty2-Portable-2.0.9-win-x64.exe) | 免安装单文件版 |
-| [DutyIsland.V2.Plugin.cipx](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.9/DutyIsland.V2.Plugin.cipx) | 可选的 ClassIsland 提醒插件（1.1.0） |
-| [SHA256SUMS.txt](https://github.com/xiaowan138/zhirianpai/releases/download/v2.0.9/SHA256SUMS.txt) | 上述文件校验值 |
+| [ClassDuty2-Setup-2.1.0-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.1.0/ClassDuty2-Setup-2.1.0-win-x64.exe) | 安装或覆盖升级，支持单文件安装包 |
+| [ClassDuty2-Portable-2.1.0-win-x64.exe](https://github.com/xiaowan138/zhirianpai/releases/download/v2.1.0/ClassDuty2-Portable-2.1.0-win-x64.exe) | 免安装单文件版 |
+| [DutyIsland.V2.Plugin.cipx](https://github.com/xiaowan138/zhirianpai/releases/download/v2.1.0/DutyIsland.V2.Plugin.cipx) | 可选的 ClassIsland 提醒插件（1.1.0） |
+| [SHA256SUMS.txt](https://github.com/xiaowan138/zhirianpai/releases/download/v2.1.0/SHA256SUMS.txt) | 上述文件校验值 |
 
 历史版本见 [Releases](https://github.com/xiaowan138/zhirianpai/releases)。V2 数据保存在 `%APPDATA%\ClassDuty2`，升级前建议在「设置 → 数据」导出一份备份。
 
@@ -72,12 +72,13 @@
 - **更新器**：GitHub Releases 官方校验值 + 多条镜像测速排序，失败/过慢自动换线；支持自动下载并重启安装。
 - **构建透明**：源码、测试脚本、打包脚本全部在仓库中；MIT 许可证。
 
-## V2.0.9 更新亮点
+## V2.1.0 更新亮点
 
-- **被罚小组直接切为教室值日 / 清洁区值日**：「选择被罚同学…」勾选同学后可直接勾「切为教室值日」或「切为清洁区值日」，不必先新建被罚小组；
-- **同一时间只显示一处**：切到教室值日后悬浮窗/官网只显示「教室值日」（成员是被罚同学），不再另外显示被罚小组；从教室切到清洁区时教室自动回到正常小组；点「恢复…原小组」、换组、直接选组或恢复本轮原名单后恢复，被罚名单仍保留；
-- 官网设备卡片新增「切为教室值日 / 切为清洁区值日」与「恢复…原小组」，无需先建被罚小组；保留「加入本轮」「保存为被罚小组单独显示」；
-- 详细说明见 [v2/README.md](v2/README.md) 与 [V2.0.9 Release](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.0.9)。
+- **撤销上一次被罚操作**：管理页被罚面板新增撤销按钮，可回退最近一次被罚相关操作（加入本轮、切为教室/清洁区值日、编辑/删除被罚小组、恢复原小组），最多 10 步；换组后撤销栈自动失效，不会误回退当前值日组；
+- **官网变更差异预览**：官网执行「切为教室值日 / 切为清洁区值日」或「保存被罚小组」前，先显示「当前名单 → 变更后名单」确认；设备卡片支持远程「撤销上一次被罚操作」；
+- **发布一致性自动门禁**：`python v2/tools2/verify_release.py --consistency --version <产品版本> --site <网站修订>` 自动校验完整网站包、签名更新包、静态资源与安装器摘要；
+- **静态资源版本化**：`site-2055.js/css`、`admin-2055.js/css`；
+- 详细说明见 [v2/README.md](v2/README.md) 与 [V2.1.0 Release](https://github.com/xiaowan138/zhirianpai/releases/tag/v2.1.0)。
 
 ### 更早版本
 

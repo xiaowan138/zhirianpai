@@ -274,7 +274,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     # ---- 7. 官网扫码绑定接口设计（静态一致性） ----
     devices = (ROOT / "website" / "devices.php").read_text(encoding="utf-8")
     api = (ROOT / "website" / "public" / "api.php").read_text(encoding="utf-8")
-    js = (ROOT / "website" / "public" / "site-2054.js").read_text(encoding="utf-8")
+    js = (ROOT / "website" / "public" / "site-2055.js").read_text(encoding="utf-8")
     html = (ROOT / "website" / "public" / "index.html").read_text(encoding="utf-8")
     schema = (ROOT / "website" / "schema.sql").read_text(encoding="utf-8")
     assert "CREATE TABLE connects" in schema and (ROOT / "website" / "upgrade-205.sql").is_file()
@@ -292,7 +292,7 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "const TOUR_HOME" in js and "const TOUR_CONSOLE" in js
     assert "duty-tour-done" in js and "maybeAutoTour" in js
     # 官网新建设备的安装命令自动带上写好的绑定码；统一官方站点文案
-    assert "--autobind=" in js and "ClassDuty2-Setup-2.0.9-win-x64.exe" in js
+    assert "--autobind=" in js and "ClassDuty2-Setup-2.1.0-win-x64.exe" in js
     assert "官方统一" in html and "所有学校共用" in html
     # 官网远程：设备卡片有「被罚加入本轮」，devices.php 校验 penalty_add，Portal 支持该 op
     assert "penalty_add" in js and "penalty_add" in devices
@@ -382,17 +382,17 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "保存为被罚小组" in js and "切为" in js and "penalty_set" in js and "penalty_set_duty" in js
     assert "case 'select':" in devices and "case 'penalty_set':" in devices
     assert "case 'penalty_add':" in devices and "'group'" in devices
-    assert "V2.0.9 更新" in html and "site-2054.js" in html
+    assert "V2.1.0 更新" in html and "site-2055.js" in html
 
     # ================= V2.0.8 复核修复 + 被罚值日一键接管 =================
-    css = (ROOT / "website" / "public" / "site-2054.css").read_text(encoding="utf-8")
+    css = (ROOT / "website" / "public" / "site-2055.css").read_text(encoding="utf-8")
     assert "pen-list" in js and "pen-count" in js and "已选" in js
     assert "const box=add(fields,'div','','pref-row')" not in js  # 名单不再复用单行设置行
     assert ".pen-list" in css and "grid-template-columns:repeat(auto-fill" in css and "max-height:236px" in css
     assert hasattr(AdminWindow, "_edit_penalty_group") and hasattr(AdminWindow, "_delete_penalty_group")
     assert hasattr(AdminWindow, "_toggle_penalty_duty")
     readme = (ROOT / "v2" / "README.md").read_text(encoding="utf-8")
-    assert "V2.0.9" in readme and "暂停网站" not in readme and "当前交付：桌面离线版" not in readme
+    assert "V2.1.0" in readme and "暂停网站" not in readme and "当前交付：桌面离线版" not in readme
 
     store.set_setting("web_only_switch", False)
     store.state["temporary"] = {}
@@ -610,5 +610,82 @@ with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, APPDATA=work,
     assert "case 'penalty_duty':" in devices and "case 'penalty_set_duty':" in devices
     assert "penalty_set_duty" in portal_src and "penalty_set_duty" in js
     assert "pen-list" in js and "切为" in js and "恢复" in js
+
+    # ===== V2.1.0：被罚操作撤销栈 + 官网差异预览/撤销 =====
+    store.set_display_scope("both")
+    store.state["temporary"] = {}
+    store.state["penalty_duty"] = ""
+    store.remove_penalty_group()
+    store.clear_penalty_undo()
+    store.touch()
+    assert not store.penalty_undo_available()
+    # 1) 选人切为教室值日 -> 撤销恢复到之前（无被罚小组）
+    store.set_penalty_duty("classroom", ["撤甲", "撤乙"], "撤销组")
+    assert store.penalty_duty_kind() == "classroom"
+    assert store.penalty_undo_available() and store.penalty_undo_label() == "选人切为被罚值日"
+    assert store.undo_last_penalty() is True
+    assert store.penalty_duty_kind() == "" and store.penalty_group is None
+    assert "撤甲" not in store.current_classroom()["members"]
+    # 2) 加入本轮 -> 撤销
+    base_class = store.current_classroom()["members"]
+    store.add_penalty_to_round("classroom", "撤丙")
+    assert "撤丙" in store.current_classroom()["members"]
+    assert store.undo_last_penalty() is True
+    assert store.current_classroom()["members"] == base_class
+    # 3) 切值日 -> 恢复原小组 -> 连续撤销两次回到切值日前
+    store.set_penalty_duty("classroom", ["撤丁"], "撤销组2")
+    assert store.penalty_duty_kind() == "classroom"
+    store.revert_penalty_duty()
+    assert store.penalty_duty_kind() == ""
+    assert store.undo_last_penalty() is True
+    assert store.penalty_duty_kind() == "classroom" and store.current_classroom()["members"] == "撤丁"
+    assert store.undo_last_penalty() is True
+    assert store.penalty_duty_kind() == "" and store.penalty_group is None
+    # 4) 删除被罚小组 -> 撤销恢复
+    store.set_penalty_duty("cleaning", ["撤戊", "撤己"], "撤销组3")
+    assert store.penalty_duty_kind() == "cleaning"
+    store.remove_penalty_group()
+    assert store.penalty_group is None and store.penalty_duty_kind() == ""
+    assert store.undo_last_penalty() is True
+    assert store.penalty_duty_kind() == "cleaning" and store.penalty_group_members() == ["撤戊", "撤己"]
+    # 5) 管理窗口撤销按钮
+    admin.refresh_today(); app.processEvents()
+    assert admin.btn_penalty_undo.isEnabled()
+    assert admin.btn_penalty_undo.text().startswith("撤销：")
+    before_label = admin.btn_penalty_undo.text()
+    admin._undo_penalty()
+    app.processEvents()
+    assert admin.btn_penalty_undo.text() != before_label or not admin.btn_penalty_undo.isEnabled()
+    # 6) 远程 penalty_undo
+    store.clear_penalty_undo(); store.remove_penalty_group(); store.state["penalty_duty"] = ""; store.touch()
+    store.set_penalty_duty("classroom", ["远撤甲"], "远撤组")
+    store.touch()
+    cmd_undo = dict(id="%064x" % 905, op="penalty_undo", value="", names=[],
+                    expires=time.time() + 90, rev=snapshot(store, p.policy)["rev"])
+    assert p.apply(cmd_undo) is True
+    assert store.penalty_duty_kind() == "" and store.penalty_group is None
+    # 7) 快照暴露 penalty_undo
+    store.set_penalty_duty("classroom", ["快照撤甲"], "快照撤组")
+    snap = snapshot(store, p.policy)
+    assert snap.get("penalty_undo") == "选人切为被罚值日"
+    store.undo_last_penalty()
+    assert snapshot(store, p.policy).get("penalty_undo") == ""
+    # 8) 官网静态断言：差异预览与撤销按钮
+    assert "confirmPenaltyChange" in js and "pen-diff" in js and "penalty_undo" in js
+    assert ".pen-diff" in css and "pen-diff-row" in css
+    assert "case 'penalty_undo':" in devices and "penalty_undo" in portal_src
+    # 8b) 换组后被罚撤销栈失效：不会把当前值日组回退到换组前
+    store.set_display_scope("both")
+    store.set_penalty_duty("classroom", ["换组前罚"], "换组前组")
+    store._advance_lock = 0
+    store.advance("classroom")
+    assert not store.penalty_undo_available(), "换组后应清空被罚撤销栈"
+    cur_before = copy.deepcopy(store.state["current"])
+    assert store.undo_last_penalty() is False
+    assert store.state["current"] == cur_before
+    store.remove_penalty_group(); store.touch()
+    # 9) 发布一致性门禁脚本存在且可解析
+    vr = (ROOT / "v2" / "tools2" / "verify_release.py").read_text(encoding="utf-8")
+    assert "check_release_consistency" in vr and "--consistency" in vr
 
 print("V2.0.5 new features and fixes checks passed")

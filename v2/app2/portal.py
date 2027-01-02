@@ -116,6 +116,7 @@ def snapshot(store, policy):
     pg = store.penalty_group
     state['penalty_group'] = (dict(name=pg['name'][:100], members=pg['members'][:1000]) if pg else None)
     state['penalty_duty'] = store.penalty_duty_kind()
+    state['penalty_undo'] = (store.penalty_undo_label() if store.penalty_undo_available() else '')
     state['options'] = {key:store.settings[key] for key in preferences() if key in store.settings}
     state['options']['classroom_layout'] = (store.settings['dual_mode']
         if store.settings['layout']=='dual' else 'single')
@@ -585,6 +586,11 @@ class Portal(QObject):
                 else:
                     store.apply_penalty_group_to(kind)
             except ValueError:
+                return False
+            store.data_reloaded.emit()
+        elif op == 'penalty_undo':
+            # 远程撤销最近一次被罚相关操作（加入/切值日/编辑/删除/恢复）
+            if not store.undo_last_penalty():
                 return False
             store.data_reloaded.emit()
         elif op == 'penalty_set_duty':

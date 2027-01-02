@@ -1015,6 +1015,15 @@ class AdminWindow(QWidget):
         duty_row.addWidget(self.btn_penalty_duty_clean)
         duty_row.addStretch(1)
         vp.addLayout(duty_row)
+        undo_row = QHBoxLayout()
+        undo_row.setSpacing(8)
+        self.btn_penalty_undo = QPushButton("撤销上一次被罚操作")
+        self.btn_penalty_undo.setMinimumHeight(40)
+        self.btn_penalty_undo.setToolTip("撤销最近一次被罚相关操作（加入本轮/切为值日/编辑/删除/恢复），恢复到操作前的状态")
+        self.btn_penalty_undo.clicked.connect(self._undo_penalty)
+        undo_row.addWidget(self.btn_penalty_undo)
+        undo_row.addStretch(1)
+        vp.addLayout(undo_row)
         lay.addWidget(pp)
         lay.addStretch(1)
 
@@ -1135,6 +1144,27 @@ class AdminWindow(QWidget):
         if hasattr(self, "btn_penalty_clear"):
             self.btn_penalty_clear.setEnabled(has_temp)
             self.btn_penalty_clear.setText("恢复本轮原名单")
+        undo = getattr(self, "btn_penalty_undo", None)
+        if undo is not None:
+            can = self.store.penalty_undo_available()
+            undo.setEnabled(can and not web_only)
+            undo.setText(("撤销：" + self.store.penalty_undo_label()) if can else "撤销上一次被罚操作")
+            undo.setToolTip(("撤销最近一次被罚操作「" + self.store.penalty_undo_label() + "」，恢复到操作前的状态") if can
+                            else "还没有可撤销的被罚操作")
+
+    def _undo_penalty(self):
+        """撤销最近一次被罚相关操作，恢复到操作前状态。"""
+        if self._web_only_locked():
+            QMessageBox.information(self, "仅网页换组", "当前已开启「仅网页换组」，请在官网控制台操作。")
+            return
+        if not self.store.penalty_undo_available():
+            QMessageBox.information(self, "没有可撤销的操作", "还没有可撤销的被罚操作。")
+            return
+        label = self.store.penalty_undo_label()
+        if not self.store.undo_last_penalty():
+            QMessageBox.information(self, "无法撤销", "没有可撤销的被罚操作。")
+            return
+        self._after_penalty_change()
 
     def _choose_penalty(self, preset_kind: str = ""):
         """选择被罚同学：可直接切到教室/清洁区值日，也可加入本轮或保存为被罚小组。

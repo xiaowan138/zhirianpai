@@ -89,7 +89,7 @@ async function pairing(action,data){
   $('quickInstall').hidden=!result.device;
   if(result.device){
     const hash='__INSTALLER_SHA256__';
-    const setup='ClassDuty2-Setup-2.0.9-win-x64.exe';
+    const setup='ClassDuty2-Setup-2.1.0-win-x64.exe';
     if(!/^[a-f0-9]{64}$/i.test(hash)||location.protocol!=='https:'){
       $('copyCmd').disabled=true;$('installCmd').value='请联系站长获取安装包；或下载安装后，在电脑的「设置 → 官网与远程管理」点「生成绑定二维码」扫码绑定。';
     }else{
@@ -241,7 +241,7 @@ function render(d,now){
           if(!picked.length)return note('请至少选择或填写一位被罚同学');
           if(key==='group'){
             const name=String((nameInput&&nameInput.value)||'').trim()||'被罚小组';
-            return send('penalty_set','',{names:picked,name});
+            return confirmPenaltyChange('保存被罚小组「'+name+'」', (snap.penalty_group&&snap.penalty_group.members)||'', picked.join('、'), ()=>send('penalty_set','',{names:picked,name}));
           }
           return send('penalty_add',key,{names:picked});
         };
@@ -268,6 +268,18 @@ function render(d,now){
           return send('penalty_set','',{names,name:nameInput.value.trim()||'被罚小组'});
         };
       });
+    }
+    function confirmPenaltyChange(kindLabel, before, after, doSend){
+      // 变更预览：显示「当前名单 → 变更后名单」再确认提交
+      const body=add(document.createElement('div'),'div','','pen-diff');
+      add(body,'p','请确认以下变更：','hint');
+      const row=add(body,'div','','pen-diff-row');
+      const left=add(row,'div','','pen-diff-col');add(left,'strong','当前','');add(left,'p',before||'（空）','');
+      const arrow=add(row,'span','→','pen-diff-arrow');
+      const right=add(row,'div','','pen-diff-col');add(right,'strong','变更后','');add(right,'p',after||'（空）','');
+      const ok=confirm(`${kindLabel}\n\n当前：${before||'（空）'}\n→ 变更后：${after||'（空）'}`);
+      if(!ok)return;
+      return doSend();
     }
     function dutyPicker(key){
       return ()=>deviceForm('切为'+labels[key]+'值日','切为'+labels[key]+'值日',fields=>{
@@ -303,7 +315,8 @@ function render(d,now){
           const picked=[...list.querySelectorAll('input:checked')].map(x=>x.value);
           for(const n of String(extra.value||'').split(/[\s、，,；;\/|｜]+/)){const t=n.trim();if(t&&!picked.includes(t))picked.push(t);}
           if(!picked.length)return note('请至少选择或填写一位被罚同学');
-          return send('penalty_set_duty','',{kind:key,names:picked,name:(nameInput.value||'').trim()||'被罚小组'});
+          const curNow=(snap.groups.find(g=>g.kind===key)||{}).members||'';
+          return confirmPenaltyChange('把被罚同学切为'+labels[key]+'值日', curNow, picked.join('、'), ()=>send('penalty_set_duty','',{kind:key,names:picked,name:(nameInput.value||'').trim()||'被罚小组'}));
         };
       });
     }
@@ -313,6 +326,9 @@ function render(d,now){
       const active=snap.groups.some(g=>g.kind===key&&g.penalty);
       if(active)button(pen,`恢复${labels[key]}原小组`,()=>send('penalty_duty',key),'');
       else button(pen,`切为${labels[key]}值日`,dutyPicker(key));
+    }
+    if(snap.penalty_undo){
+      button(pen,'撤销上一次被罚操作',()=>{if(confirm(`撤销最近一次被罚操作「${snap.penalty_undo}」，恢复到操作前的名单？`))return send('penalty_undo','');},'outline');
     }
     const penAdd=add(card,'div','','row row-actions');
     add(penAdd,'strong','被罚加入','row-label');

@@ -185,6 +185,9 @@ function manage(int $uid): never {
             $index=$in['index']??null;
             if (!is_int($index) || !isset($snap['groups'][$index]) || mb_strlen($value)>1000 || strpbrk($value,'<>')!==false) fail('名单格式不正确');
             $cmd['index']=$index;break;
+        case 'penalty_undo':
+            // 远程撤销最近一次被罚相关操作（由设备端判断是否有可撤销记录）
+            break;
         case 'penalty_duty':
             // 远程：让被罚小组接管教室/清洁区当前值日（一键切换）
             if (!in_array($value,['classroom','cleaning'],true)) fail('请选择教室或清洁区');

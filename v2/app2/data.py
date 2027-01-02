@@ -260,6 +260,7 @@ def default_state() -> Dict[str, Any]:
         "history": [],
         "penalty_group": {"name": "被罚小组", "members": ""},
         "penalty_duty": "",
+        "penalty_undo": [],
     }
 
 
@@ -762,6 +763,9 @@ class Store(QObject):
                               "to": {"name": new_group.get("name") or "—"}}
         self.state["history"].insert(0, item)
         del self.state["history"][HISTORY_LIMIT:]
+        # 换组后，之前基于旧本轮状态的被罚撤销记录不再适用，避免撤销时把当前值日组也回退。
+        if self.state.get("penalty_undo"):
+            self.state["penalty_undo"] = []
         self.touch()
         return True
 
@@ -780,6 +784,9 @@ class Store(QObject):
             item[pool] = {"from": {"name": label(previous)}, "to": {"name": label(current)}}
         self.state["history"].insert(0, item)
         del self.state["history"][HISTORY_LIMIT:]
+        # 换组后，之前基于旧本轮状态的被罚撤销记录不再适用，避免撤销时把当前值日组也回退。
+        if self.state.get("penalty_undo"):
+            self.state["penalty_undo"] = []
 
     # -------------------------------------------------- 小组增删改
     @staticmethod
@@ -1236,6 +1243,54 @@ class Store(QObject):
         if direction in ("forward", "reverse"):
             self.set_setting("cleaning_direction", direction)
 
+    # -------------------------------------------------- 被罚操作撤销（最近 10 次）
+    PENALTY_UNDO_LIMIT = 10
+
+    def _penalty_snapshot(self) -> Dict[str, Any]:
+        """保存一份被罚相关状态的深拷贝，用于撤销。"""
+        return {
+            "penalty_group": copy.deepcopy(self.state.get("penalty_group") or {"name": "被罚小组", "members": ""}),
+            "penalty_duty": self.state.get("penalty_duty") or "",
+            "temporary": copy.deepcopy(self.state.get("temporary") or {}),
+            "current": copy.deepcopy(self.state.get("current") or {}),
+        }
+
+    def _push_penalty_undo(self, label: str) -> None:
+        """在任何被罚修改之前调用：把当前被罚状态压入撤销栈（相同状态不重复压栈）。"""
+        snap = self._penalty_snapshot()
+        stack = self.state.setdefault("penalty_undo", [])
+        if stack and stack[-1].get("snap") == snap:
+            return
+        stack.append({"at": now_iso(), "label": label, "snap": snap})
+        del stack[:-self.PENALTY_UNDO_LIMIT]
+
+    def penalty_undo_available(self) -> bool:
+        return bool(self.state.get("penalty_undo"))
+
+    def penalty_undo_label(self) -> str:
+        stack = self.state.get("penalty_undo") or []
+        return str(stack[-1].get("label") or "被罚操作") if stack else ""
+
+    def undo_last_penalty(self) -> bool:
+        """撤销最近一次被罚相关操作（加入/切值日/编辑/删除/恢复），恢复到操作前的状态。"""
+        stack = self.state.get("penalty_undo") or []
+        if not stack:
+            return False
+        entry = stack.pop()
+        snap = entry.get("snap") or {}
+        self.state["penalty_group"] = self._norm_penalty_group(snap.get("penalty_group"))
+        duty = snap.get("penalty_duty") or ""
+        self.state["penalty_duty"] = duty if duty in ("classroom", "cleaning") and self.penalty_group else ""
+        self.state["temporary"] = copy.deepcopy(snap.get("temporary") or {})
+        self._fix_current(self.state)
+        self.touch()
+        return True
+
+    def clear_penalty_undo(self) -> None:
+        if self.state.get("penalty_undo"):
+            self.state["penalty_undo"] = []
+            self.touch()
+
     # -------------------------------------------------- 被罚：加入本轮 或 新建被罚小组
     PENALTY_KINDS = ("classroom", "cleaning", "group")
 
@@ -1269,6 +1324,8 @@ class Store(QObject):
         return split_members((self.state.get("penalty_group") or {}).get("members", ""))
 
     def set_penalty_group_name(self, name: str) -> str:
+
+        self._push_penalty_undo("修改被罚小组名称")
         pg = self.state.setdefault("penalty_group", {"name": "被罚小组", "members": ""})
         cleaned = clean_name(str(name or "被罚小组"))[:30].strip() or "被罚小组"
         if pg.get("name") != cleaned:
@@ -1278,6 +1335,7 @@ class Store(QObject):
 
     def add_penalty_to_group(self, names: Any) -> List[str]:
         """把被罚同学加入独立的「被罚小组」，不加入教室/清洁区本轮，不改正式小组。"""
+        self._push_penalty_undo("加入被罚小组")
         incoming = self._norm_penalty(names)
         if not incoming:
             raise ValueError("请先选择或填写被罚同学。")
@@ -1292,6 +1350,7 @@ class Store(QObject):
 
     def set_penalty_group(self, names: Any) -> List[str]:
         """整体设置被罚小组名单（清空则移除被罚小组）。返回规范化后的姓名。"""
+        self._push_penalty_undo("修改被罚小组名单")
         cleaned = [n for n in self._norm_penalty(names) if "<" not in n and ">" not in n]
         pg = self.state.setdefault("penalty_group", {"name": "被罚小组", "members": ""})
         changed = members_text(cleaned) != pg.get("members", "")
@@ -1305,6 +1364,8 @@ class Store(QObject):
         return cleaned
 
     def remove_penalty_group(self) -> None:
+
+        self._push_penalty_undo("删除被罚小组")
         pg = self.state.get("penalty_group")
         changed = False
         if pg and pg.get("members"):
@@ -1348,6 +1409,7 @@ class Store(QObject):
         标题仍是「教室值日 / 清洁区值日」。下一次换组、直接选组、恢复本轮原名单或
         取消接管后，自动回到正常值日小组。返回是否发生了切换。
         """
+        self._push_penalty_undo("切换被罚值日")
         if kind not in ("classroom", "cleaning"):
             raise ValueError("请选择教室或清洁区。")
         if kind not in self.visible_kinds:
@@ -1367,6 +1429,7 @@ class Store(QObject):
         会用本次选择的同学整体替换被罚名单（空名单拒绝），然后让这个名单成为
         classroom / cleaning 的当前值日；被罚小组不再单独显示。返回规范化后的姓名。
         """
+        self._push_penalty_undo("选人切为被罚值日")
         if kind not in ("classroom", "cleaning"):
             raise ValueError("请选择教室还是清洁区值日。")
         if kind not in self.visible_kinds:
@@ -1385,6 +1448,7 @@ class Store(QObject):
 
     def revert_penalty_duty(self, kind: str = "") -> bool:
         """取消被罚值日，回到正常值日小组（被罚名单仍保留，可在需要时再次切换）。"""
+        self._push_penalty_undo("恢复原小组")
         current = self.state.get("penalty_duty") or ""
         if not current or (kind and current != kind):
             return False
@@ -1398,6 +1462,7 @@ class Store(QObject):
         写入 temporary（本轮临时调整），不修改正式小组；该区域换组后自动恢复。
         返回真正新增的姓名列表。
         """
+        self._push_penalty_undo("加入本轮值日")
         if kind not in ("classroom", "cleaning"):
             raise ValueError("请选择加入教室还是清洁区。")
         if kind not in self.visible_kinds:
